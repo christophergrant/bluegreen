@@ -1,0 +1,98 @@
+[
+  {
+    "case_id": "xv__agg_same",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": true,
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "xv__dedup_same",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": true,
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "xv__dedup_wm_same",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": true,
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "xv__join_same",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": true,
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "xv__fmgws_same",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": false,
+    "error_class": "V1_NOT_AVAILABLE",
+    "error_message": "V1 case fmgws_base not built: {'status': 'failed', 'error': \"No module named 'distutils'\"}"
+  },
+  {
+    "case_id": "xv__agg_add_key",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": false,
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = c89fefca-18b7-4e37-9a3d-94e2ed8c1dc0, runId = da1bc7cf-cf7a-42e1-8b45-05d15c85a950] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(window,StructType(StructField(start,TimestampType,true),StructField(end,TimestampType,true)),false)) and new key_schema=StructType(StructField(window,StructType(StructField(sta"
+  },
+  {
+    "case_id": "xv__agg_add_aggregate",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": false,
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = c89fefca-18b7-4e37-9a3d-94e2ed8c1dc0, runId = 167de969-a35c-4dd7-94e7-6ff71a83565d] terminated with exception: [STATE_STORE_VALUE_SCHEMA_NOT_COMPATIBLE] Provided value schema does not match existing state value schema.\nPlease check number and type of fields.\nExisting value_schema=StructType(StructField(count,LongType,false)) and new value_schema=StructType(StructField(count,LongType,false),StructField(sum,LongType,true)).\nIf you want to force running the query without"
+  },
+  {
+    "case_id": "xv__dedup_add_col",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": false,
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 10a64049-9b47-4098-a310-79bda5b9aaca, runId = 54d97d17-c601-4339-9138-62eeb67e7d20] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(key,LongType,true)) and new key_schema=StructType(StructField(key,LongType,true),StructField(value,LongType,true)).\nIf you want to force running the query without schema valida"
+  },
+  {
+    "case_id": "xv__join_change_type",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": true,
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "xv__fmgws_change_state",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": false,
+    "error_class": "V1_NOT_AVAILABLE",
+    "error_message": "V1 case fmgws_base not built: {'status': 'failed', 'error': \"No module named 'distutils'\"}"
+  },
+  {
+    "case_id": "xv__agg_to_rocksdb",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": true,
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "xv__agg_from_rocksdb",
+    "v1_spark_version": "3.5.8",
+    "v2_spark_version": "4.1.1",
+    "compatible": true,
+    "error_class": "",
+    "error_message": ""
+  }
+]

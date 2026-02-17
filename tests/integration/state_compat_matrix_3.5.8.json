@@ -1,0 +1,722 @@
+[
+  {
+    "case_id": "agg__baseline",
+    "operator": "aggregation",
+    "change": "same query",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__add_grouping_key",
+    "operator": "aggregation",
+    "change": "add grouping key",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = f2f5297c-698a-4a4f-91b2-ff200c499684, runId = 877da258-bc69-4137-8a2c-3484d364ea4c] terminated with exception: Job aborted due to stage failure: Task 0 in stage 283.0 failed 1 times, most recent failure: Lost task 0.0 in stage 283.0 (TID 243) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "agg__remove_grouping_key",
+    "operator": "aggregation",
+    "change": "remove grouping key",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = a7ab1934-5578-4f4f-bd50-27f35b457c57, runId = 33dbcbba-9818-4903-bd8e-771cf016d334] terminated with exception: Job aborted due to stage failure: Task 0 in stage 287.0 failed 1 times, most recent failure: Lost task 0.0 in stage 287.0 (TID 239) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "agg__change_key_type",
+    "operator": "aggregation",
+    "change": "change key type (long->string)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 3251bd57-dcb0-4058-bdcb-cd195753ef27, runId = 5cd6e989-71e4-4dcf-b893-fffc2dc624c4] terminated with exception: Job aborted due to stage failure: Task 0 in stage 295.0 failed 1 times, most recent failure: Lost task 0.0 in stage 295.0 (TID 256) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "agg__rename_key",
+    "operator": "aggregation",
+    "change": "rename grouping key",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__add_aggregate",
+    "operator": "aggregation",
+    "change": "add aggregate column",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 19781923-552a-4cbb-b427-9249606ab263, runId = 23422d7b-f762-4855-805f-ef8ad5dc9612] terminated with exception: Job aborted due to stage failure: Task 0 in stage 279.0 failed 1 times, most recent failure: Lost task 0.0 in stage 279.0 (TID 232) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "agg__remove_aggregate",
+    "operator": "aggregation",
+    "change": "remove aggregate column",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = ab9c3592-08d8-4f96-9c29-9e7e3fccd329, runId = 0b5e48b6-7970-451a-96e5-e90f318a30e4] terminated with exception: Job aborted due to stage failure: Task 0 in stage 293.0 failed 1 times, most recent failure: Lost task 0.0 in stage 293.0 (TID 249) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "agg__change_agg_function",
+    "operator": "aggregation",
+    "change": "change agg function (sum->avg)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 6b3ac0c1-9de5-4100-8c25-eaa78316f2f5, runId = 8267b9b8-03cc-4504-8055-4a6c5073e268] terminated with exception: Job aborted due to stage failure: Task 0 in stage 299.0 failed 1 times, most recent failure: Lost task 0.0 in stage 299.0 (TID 255) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "agg__change_window_duration",
+    "operator": "aggregation",
+    "change": "change window 5s->10s",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__change_watermark",
+    "operator": "aggregation",
+    "change": "change watermark 10s->20s",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__add_filter_before",
+    "operator": "aggregation",
+    "change": "add filter before groupBy",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__add_filter_after",
+    "operator": "aggregation",
+    "change": "add filter after agg",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__baseline",
+    "operator": "dropDuplicates",
+    "change": "same query",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__change_columns",
+    "operator": "dropDuplicates",
+    "change": "change dedup columns",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__add_column",
+    "operator": "dropDuplicates",
+    "change": "add dedup column",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = aa762692-bf08-4f7d-b094-11b650c18890, runId = ca7908f4-c1fb-4517-a934-c182e7a1cdf8] terminated with exception: Job aborted due to stage failure: Task 0 in stage 307.0 failed 1 times, most recent failure: Lost task 0.0 in stage 307.0 (TID 271) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "dedup__remove_column",
+    "operator": "dropDuplicates",
+    "change": "remove dedup column",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 4b563a9b-25cc-438f-beb7-38279a32ca0c, runId = 84f301aa-b639-47c4-85ad-07a5e2974072] terminated with exception: Job aborted due to stage failure: Task 0 in stage 313.0 failed 1 times, most recent failure: Lost task 0.0 in stage 313.0 (TID 273) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "dedup__change_type",
+    "operator": "dropDuplicates",
+    "change": "change column type (long->string)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 4529f59e-3104-4876-9700-f3f2aaafffbe, runId = 9204a0ce-a6ea-4db7-89ad-c2a582631b1a] terminated with exception: Job aborted due to stage failure: Task 0 in stage 315.0 failed 1 times, most recent failure: Lost task 0.0 in stage 315.0 (TID 274) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "dedup__add_filter_before",
+    "operator": "dropDuplicates",
+    "change": "add filter before dedup",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__rename_column",
+    "operator": "dropDuplicates",
+    "change": "rename dedup column",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__baseline",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "same query",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__change_columns",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "change dedup columns",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__add_column",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "add dedup column",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 13a9a1dd-3e14-4a93-b50d-102512491456, runId = 9f2003e7-6af5-46d0-9afd-47d396012255] terminated with exception: Job aborted due to stage failure: Task 0 in stage 327.0 failed 1 times, most recent failure: Lost task 0.0 in stage 327.0 (TID 280) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "dedup_wm__change_watermark",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "change watermark 10s->20s",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__change_type",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "change column type (long->string)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 419b8c91-f2cf-46ee-926d-3f52a4c7a5e5, runId = 1505e648-c27d-41cd-b832-dcb78d07d900] terminated with exception: Job aborted due to stage failure: Task 0 in stage 319.0 failed 1 times, most recent failure: Lost task 0.0 in stage 319.0 (TID 276) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "dedup_wm__add_filter_before",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "add filter before dedup",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__baseline",
+    "operator": "stream_stream_join",
+    "change": "same query",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__change_type_to_left",
+    "operator": "stream_stream_join",
+    "change": "inner -> left_outer",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "join__change_type_to_inner",
+    "operator": "stream_stream_join",
+    "change": "left_outer -> inner",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__change_equi_columns",
+    "operator": "stream_stream_join",
+    "change": "change equi-join columns",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 37076ac9-7112-471f-8c13-18c2fae023fc, runId = 1f126877-0c33-4482-853c-87aa17477826] terminated with exception: Job aborted due to stage failure: Task 0 in stage 354.0 failed 1 times, most recent failure: Lost task 0.0 in stage 354.0 (TID 308) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "join__add_condition",
+    "operator": "stream_stream_join",
+    "change": "add extra join condition",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "join__add_filter_left",
+    "operator": "stream_stream_join",
+    "change": "add filter on left stream",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__change_watermark",
+    "operator": "stream_stream_join",
+    "change": "change watermark 10s->20s",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "fmgws__baseline",
+    "operator": "applyInPandasWithState",
+    "change": "same query",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws__change_state_schema",
+    "operator": "applyInPandasWithState",
+    "change": "add field to state schema",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws__remove_state_field",
+    "operator": "applyInPandasWithState",
+    "change": "remove all state fields",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws__change_state_type",
+    "operator": "applyInPandasWithState",
+    "change": "change state type (long->double)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws__change_output_schema",
+    "operator": "applyInPandasWithState",
+    "change": "add field to output schema",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws__change_grouping_key",
+    "operator": "applyInPandasWithState",
+    "change": "change grouping mod (5->10)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws__change_key_type",
+    "operator": "applyInPandasWithState",
+    "change": "change key type (long->string)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "cross__stateless_to_stateful",
+    "operator": "cross_operator",
+    "change": "stateless -> aggregation",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 1cf9aafb-ed99-4e97-bd97-17f497a65c9e, runId = 9d00bfa7-d8c1-4cfb-844b-bc83e5811272] terminated with exception: Job aborted due to stage failure: Task 0 in stage 335.0 failed 1 times, most recent failure: Lost task 0.0 in stage 335.0 (TID 301) (192.168.2.148 executor driver): java.lang.IllegalStateException: Error reading delta file file:/private/var/folders/tn/4zx8pfr90632pp9gq3cdfvdc0000gp/T/pytest-of-chris.grant/pytest-90/test_state_compat_matrix0/cross__stateless_t"
+  },
+  {
+    "case_id": "cross__stateful_to_stateless",
+    "operator": "cross_operator",
+    "change": "aggregation -> stateless",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cross__swap_agg_to_dedup",
+    "operator": "cross_operator",
+    "change": "aggregation -> dropDuplicates",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = bc454fdf-c290-407d-b6fc-76a06fddc6f0, runId = b2a0afa4-0b9b-438e-ba74-9c91533957b9] terminated with exception: Job aborted due to stage failure: Task 0 in stage 330.0 failed 1 times, most recent failure: Lost task 0.0 in stage 330.0 (TID 299) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "cross__add_second_op",
+    "operator": "cross_operator",
+    "change": "single agg -> agg + dedup chain",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 70db030a-e942-49ca-8c55-6d1e80152987, runId = 2dcab773-05ba-4012-8976-8f71606572b6] terminated with exception: Job aborted due to stage failure: Task 0 in stage 332.0 failed 1 times, most recent failure: Lost task 0.0 in stage 332.0 (TID 300) (192.168.2.148 executor driver): java.lang.IllegalStateException: Error reading delta file file:/private/var/folders/tn/4zx8pfr90632pp9gq3cdfvdc0000gp/T/pytest-of-chris.grant/pytest-90/test_state_compat_matrix0/cross__add_second_"
+  },
+  {
+    "case_id": "agg__change_shuffle_partitions",
+    "operator": "aggregation",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__change_shuffle_partitions",
+    "operator": "dropDuplicates",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__change_shuffle_partitions",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__change_shuffle_partitions",
+    "operator": "stream_stream_join",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "fmgws__change_shuffle_partitions",
+    "operator": "applyInPandasWithState",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws_avro__baseline",
+    "operator": "fmgws+avro",
+    "change": "same query with Avro",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws_avro__change_state_schema",
+    "operator": "fmgws+avro",
+    "change": "add field to state schema",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws_avro__remove_state_field",
+    "operator": "fmgws+avro",
+    "change": "remove all state fields",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws_avro__change_state_type",
+    "operator": "fmgws+avro",
+    "change": "change state type (long->double)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "fmgws_avro__change_key_type",
+    "operator": "fmgws+avro",
+    "change": "change key type (long->string)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "avro_agg__baseline",
+    "operator": "agg+avro",
+    "change": "same agg query with Avro",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "avro_agg__add_aggregate",
+    "operator": "agg+avro",
+    "change": "add aggregate with Avro",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 2333f3b0-4861-4fd8-a1ad-d24d926bc564, runId = 98036f1e-f30a-4e6f-aed9-2ae9a1e0d036] terminated with exception: Job aborted due to stage failure: Task 0 in stage 512.0 failed 1 times, most recent failure: Lost task 0.0 in stage 512.0 (TID 459) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "avro_agg__remove_aggregate",
+    "operator": "agg+avro",
+    "change": "remove aggregate with Avro",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 86930859-1b09-485e-aeaf-d9ab2ac1fa50, runId = acaf8234-ae80-4a33-98f9-8d376bd0d144] terminated with exception: Job aborted due to stage failure: Task 0 in stage 514.0 failed 1 times, most recent failure: Lost task 0.0 in stage 514.0 (TID 460) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "avro_agg__change_agg_function",
+    "operator": "agg+avro",
+    "change": "change agg function with Avro (sum->avg)",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = da7ce596-0b62-4062-bbd7-f1517953b7fa, runId = f5dc73a8-26cb-4c77-843c-0f26feff6c6e] terminated with exception: Job aborted due to stage failure: Task 0 in stage 518.0 failed 1 times, most recent failure: Lost task 0.0 in stage 518.0 (TID 465) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "avro_agg__add_grouping_key",
+    "operator": "agg+avro",
+    "change": "add grouping key with Avro",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 52c2ebe4-c90e-4eb8-8351-271f9b60efc0, runId = 3035fe16-b5c3-4e51-9557-869d4df13fe9] terminated with exception: Job aborted due to stage failure: Task 0 in stage 520.0 failed 1 times, most recent failure: Lost task 0.0 in stage 520.0 (TID 466) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "avro_dedup__change_type",
+    "operator": "dedup+avro",
+    "change": "change dedup col type with Avro",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 71671912-a715-44d7-8a9b-e6f52aa926a8, runId = 326a14d8-e1f7-4560-b651-c3cee4c71a59] terminated with exception: Job aborted due to stage failure: Task 0 in stage 516.0 failed 1 times, most recent failure: Lost task 0.0 in stage 516.0 (TID 464) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "rocksdb_agg__baseline",
+    "operator": "agg+rocksdb",
+    "change": "same query on RocksDB",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "rocksdb_agg__add_grouping_key",
+    "operator": "agg+rocksdb",
+    "change": "add grouping key on RocksDB",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 1674719c-49b2-45ba-9259-ee0a4f1bf651, runId = 8b7fefe0-404d-4c81-87fb-536237d64847] terminated with exception: Job aborted due to stage failure: Task 0 in stage 588.0 failed 1 times, most recent failure: Lost task 0.0 in stage 588.0 (TID 524) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "rocksdb_agg__add_aggregate",
+    "operator": "agg+rocksdb",
+    "change": "add aggregate on RocksDB",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 6e60df97-7fbc-4e36-8c15-c2b3d9b88d64, runId = cd8a7d70-974b-4336-b290-193a534d8eee] terminated with exception: Job aborted due to stage failure: Task 0 in stage 584.0 failed 1 times, most recent failure: Lost task 0.0 in stage 584.0 (TID 521) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "rocksdb_dedup__add_column",
+    "operator": "dedup+rocksdb",
+    "change": "add dedup column on RocksDB",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = a6bd4de7-3102-46ac-ab3f-eb1ac7580bb0, runId = da99baef-37c5-421e-9c37-5fa030676ae7] terminated with exception: Job aborted due to stage failure: Task 0 in stage 582.0 failed 1 times, most recent failure: Lost task 0.0 in stage 582.0 (TID 519) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "rocksdb_join__change_equi_cols",
+    "operator": "join+rocksdb",
+    "change": "change equi-columns on RocksDB",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 9070cb93-325e-489f-9ea6-f8628b058dba, runId = 29fef530-1245-4bae-b654-7a3125b4b55e] terminated with exception: Job aborted due to stage failure: Task 0 in stage 591.0 failed 1 times, most recent failure: Lost task 0.0 in stage 591.0 (TID 530) (192.168.2.148 executor driver): org.apache.spark.sql.execution.streaming.state.StateSchemaNotCompatible: Provided schema doesn't match to the schema for existing state! Please note that Spark allow difference of field name: chec"
+  },
+  {
+    "case_id": "rocksdb_join__change_type",
+    "operator": "join+rocksdb",
+    "change": "inner->left on RocksDB",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "provider__hdfs_to_rocksdb_agg",
+    "operator": "provider_switch",
+    "change": "HDFS->RocksDB on agg",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "provider__hdfs_to_rocksdb_dedup",
+    "operator": "provider_switch",
+    "change": "HDFS->RocksDB on dedup",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "provider__rocksdb_to_hdfs_agg",
+    "operator": "provider_switch",
+    "change": "RocksDB->HDFS on agg",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v1_to_v2_agg",
+    "operator": "checkpoint_version",
+    "change": "v1->v2 on agg",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v1_to_v2_dedup",
+    "operator": "checkpoint_version",
+    "change": "v1->v2 on dedup",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v1_to_v2_join",
+    "operator": "checkpoint_version",
+    "change": "v1->v2 on join",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v1_to_v2_fmgws",
+    "operator": "checkpoint_version",
+    "change": "v1->v2 on fmgws",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "cpv__v2_to_v1_agg",
+    "operator": "checkpoint_version",
+    "change": "v2->v1 on agg",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v2_to_v1_dedup",
+    "operator": "checkpoint_version",
+    "change": "v2->v1 on dedup",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v2_to_v1_join",
+    "operator": "checkpoint_version",
+    "change": "v2->v1 on join",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v2_to_v1_fmgws",
+    "operator": "checkpoint_version",
+    "change": "v2->v1 on fmgws",
+    "compatible": false,
+    "spark_version": "3.5.8",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: No module named 'distutils'"
+  },
+  {
+    "case_id": "cpv__v2_baseline_agg",
+    "operator": "checkpoint_version",
+    "change": "v2 baseline on agg",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v2_baseline_dedup",
+    "operator": "checkpoint_version",
+    "change": "v2 baseline on dedup",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v2_rocksdb_agg",
+    "operator": "checkpoint_version",
+    "change": "v2+RocksDB on agg",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v2_rocksdb_dedup",
+    "operator": "checkpoint_version",
+    "change": "v2+RocksDB on dedup",
+    "compatible": true,
+    "spark_version": "3.5.8",
+    "error_class": "",
+    "error_message": ""
+  }
+]

@@ -1,0 +1,113 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bluegreen"
+version = "0.1.0"
+description = "Blue-green deployment coordinator for Spark Structured Streaming"
+requires-python = ">=3.10"
+dependencies = [
+    "opentelemetry-api>=1.20",
+]
+
+[project.optional-dependencies]
+otel = [
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp-proto-grpc",
+]
+cli = [
+    "databricks-sdk",
+]
+fileops = [
+    "databricks-connect>=15.1",
+    "pyarrow",
+]
+
+[project.scripts]
+bluegreen = "bluegreen.cli:main"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.11",
+    "ty>=0.0.17",
+    "pre-commit>=4",
+    "pytest>=8",
+]
+integration = [
+    "pyspark>=3.5",
+    "pandas",
+    "pyarrow",
+    "pytest>=8",
+]
+remote-integration = [
+    "databricks-connect>=16.4,<17; python_version >= '3.12'",
+    "databricks-labs-pytester",
+    "pyarrow",
+    "pytest>=8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bluegreen"]
+
+# ── ruff ──────────────────────────────────────────────────────────────────
+[tool.ruff]
+target-version = "py310"
+src = ["src", "tests"]
+line-length = 99
+
+[tool.ruff.lint]
+select = [
+    "F",      # pyflakes
+    "E", "W", # pycodestyle
+    "I",      # isort
+    "N",      # pep8-naming
+    "UP",     # pyupgrade
+    "B",      # flake8-bugbear
+    "A",      # flake8-builtins
+    "SIM",    # flake8-simplify
+    "TCH",    # flake8-type-checking
+    "RUF",    # ruff-specific
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "N802",   # PySpark mock methods use camelCase (e.g. queryExecution, toString)
+    "N811",   # re-exports in test helpers
+    "N814",   # camelCase imports matching PySpark API
+    "E501",   # long test assertions and fixtures
+    "F841",   # intentionally unused variables in test setup
+    "B007",   # unused loop variables in parametrized tests
+    "E741",   # short variable names in test contexts
+    "SIM105", # contextlib.suppress style preference
+    "SIM115", # open() context manager style in test fixtures
+    "SIM117", # combined with-statement style preference
+    "RUF001", # unicode characters in test data
+    "RUF043", # ruff-specific style suggestions
+]
+"src/**" = [
+    "N811",   # PySpark-style constant imports
+    "N814",   # PySpark-style camelCase imports
+    "E501",   # long diagnostic/telemetry strings
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["bluegreen"]
+
+# ── ty ────────────────────────────────────────────────────────────────────
+[tool.ty.environment]
+python-version = "3.10"
+
+[tool.ty.src]
+include = ["src", "tests"]
+
+[tool.ty.rules]
+possibly-unresolved-reference = "warn"
+invalid-assignment = "warn"
+invalid-argument-type = "warn"
+unresolved-attribute = "warn"
+missing-argument = "warn"
+unused-type-ignore-comment = "warn"
+
+[tool.ty.analysis]
+allowed-unresolved-imports = ["pyspark.**", "databricks.**", "opentelemetry.**", "pytest", "pyarrow", "pandas"]

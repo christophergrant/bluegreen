@@ -1,0 +1,893 @@
+[
+  {
+    "case_id": "agg__baseline",
+    "operator": "aggregation",
+    "change": "same query",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__add_grouping_key",
+    "operator": "aggregation",
+    "change": "add grouping key",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 98ec64a5-614b-494c-981a-6781bef6a55e, runId = d3f38fb3-0d9b-43a0-9501-39738510ac16] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(window,StructType(StructField(start,TimestampType,true),StructField(end,TimestampType,true)),false)) and new key_schema=StructType(StructField(window,StructType(StructField(sta"
+  },
+  {
+    "case_id": "agg__remove_grouping_key",
+    "operator": "aggregation",
+    "change": "remove grouping key",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 97d9f407-8bd2-47d7-8cc5-4de118ae6256, runId = 2db0c1f1-5162-4b62-a641-afb695398767] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(window,StructType(StructField(start,TimestampType,true),StructField(end,TimestampType,true)),false),StructField(bucket,LongType,true)) and new key_schema=StructType(StructField"
+  },
+  {
+    "case_id": "agg__change_key_type",
+    "operator": "aggregation",
+    "change": "change key type (long->string)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 27bf3f71-edd3-4699-aa29-b05bdd17ac51, runId = 662925b0-5d92-4b50-a891-191c66de3040] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(window,StructType(StructField(start,TimestampType,true),StructField(end,TimestampType,true)),false),StructField(bucket,LongType,true)) and new key_schema=StructType(StructField"
+  },
+  {
+    "case_id": "agg__rename_key",
+    "operator": "aggregation",
+    "change": "rename grouping key",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__add_aggregate",
+    "operator": "aggregation",
+    "change": "add aggregate column",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 2cd0ed9a-1674-4ea4-b126-5442d79fab61, runId = 165a1ec2-6ed1-4826-8e23-e2e3e5d8602c] terminated with exception: [STATE_STORE_VALUE_SCHEMA_NOT_COMPATIBLE] Provided value schema does not match existing state value schema.\nPlease check number and type of fields.\nExisting value_schema=StructType(StructField(count,LongType,false)) and new value_schema=StructType(StructField(count,LongType,false),StructField(sum,LongType,true)).\nIf you want to force running the query without"
+  },
+  {
+    "case_id": "agg__remove_aggregate",
+    "operator": "aggregation",
+    "change": "remove aggregate column",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = e7ceeb25-4734-4e64-9063-5641d788324b, runId = fe44b586-c465-4168-9237-a95345d08eb8] terminated with exception: [STATE_STORE_VALUE_SCHEMA_NOT_COMPATIBLE] Provided value schema does not match existing state value schema.\nPlease check number and type of fields.\nExisting value_schema=StructType(StructField(count,LongType,false),StructField(sum,LongType,true)) and new value_schema=StructType(StructField(count,LongType,false)).\nIf you want to force running the query without"
+  },
+  {
+    "case_id": "agg__change_agg_function",
+    "operator": "aggregation",
+    "change": "change agg function (sum->avg)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 7ff76833-41a3-44d0-b3f7-e68e300121cf, runId = 2165c33d-34b9-4bfc-96f2-08beb1e42467] terminated with exception: [STATE_STORE_VALUE_SCHEMA_NOT_COMPATIBLE] Provided value schema does not match existing state value schema.\nPlease check number and type of fields.\nExisting value_schema=StructType(StructField(count,LongType,false),StructField(sum,LongType,true)) and new value_schema=StructType(StructField(count,LongType,false),StructField(sum,DoubleType,true),StructField(cou"
+  },
+  {
+    "case_id": "agg__change_window_duration",
+    "operator": "aggregation",
+    "change": "change window 5s->10s",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__change_watermark",
+    "operator": "aggregation",
+    "change": "change watermark 10s->20s",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__add_filter_before",
+    "operator": "aggregation",
+    "change": "add filter before groupBy",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "agg__add_filter_after",
+    "operator": "aggregation",
+    "change": "add filter after agg",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__baseline",
+    "operator": "dropDuplicates",
+    "change": "same query",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__change_columns",
+    "operator": "dropDuplicates",
+    "change": "change dedup columns",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__add_column",
+    "operator": "dropDuplicates",
+    "change": "add dedup column",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = b0d9b7e2-4307-41c6-9404-60fc35f615d7, runId = fcc4ad72-4b17-4abe-bafa-2f424d29519f] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(key,LongType,true)) and new key_schema=StructType(StructField(key,LongType,true),StructField(value,LongType,true)).\nIf you want to force running the query without schema valida"
+  },
+  {
+    "case_id": "dedup__remove_column",
+    "operator": "dropDuplicates",
+    "change": "remove dedup column",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 8207a7e7-1654-46e6-8cfc-5ec843872e85, runId = 51392dfe-3d02-4cca-b573-2bec9ae93396] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(key,LongType,true),StructField(value,LongType,true)) and new key_schema=StructType(StructField(key,LongType,true)).\nIf you want to force running the query without schema valida"
+  },
+  {
+    "case_id": "dedup__change_type",
+    "operator": "dropDuplicates",
+    "change": "change column type (long->string)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 16153dea-f16e-4153-8135-476165b640cf, runId = 6e08f02e-66fd-4af6-9c8a-324053b53cea] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(key,LongType,true)) and new key_schema=StructType(StructField(key,StringType,true)).\nIf you want to force running the query without schema validation, please set spark.sql.stre"
+  },
+  {
+    "case_id": "dedup__add_filter_before",
+    "operator": "dropDuplicates",
+    "change": "add filter before dedup",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__rename_column",
+    "operator": "dropDuplicates",
+    "change": "rename dedup column",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__baseline",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "same query",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__change_columns",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "change dedup columns",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__add_column",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "add dedup column",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = f4b8e65a-d6fd-4c30-b8df-d7369f61d039, runId = 9813b543-3ea4-4f6c-ba0b-5c13d0c5b49b] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(key,LongType,true)) and new key_schema=StructType(StructField(key,LongType,true),StructField(value,LongType,true)).\nIf you want to force running the query without schema valida"
+  },
+  {
+    "case_id": "dedup_wm__change_watermark",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "change watermark 10s->20s",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__change_type",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "change column type (long->string)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 2c401407-9e9b-4d0e-839a-86063d158d8d, runId = 25d332d4-b577-4de7-b725-0b3a9945bbe4] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(key,LongType,true)) and new key_schema=StructType(StructField(key,StringType,true)).\nIf you want to force running the query without schema validation, please set spark.sql.stre"
+  },
+  {
+    "case_id": "dedup_wm__add_filter_before",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "add filter before dedup",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__baseline",
+    "operator": "stream_stream_join",
+    "change": "same query",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__change_type_to_left",
+    "operator": "stream_stream_join",
+    "change": "inner -> left_outer",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__change_type_to_inner",
+    "operator": "stream_stream_join",
+    "change": "left_outer -> inner",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__change_equi_columns",
+    "operator": "stream_stream_join",
+    "change": "change equi-join columns",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 166fbdfc-1fde-4b85-918f-2e25d9da77e9, runId = 4c6f30f1-7e8d-4ab9-a9a3-88e621baca14] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(field0,TimestampType,true)) and new key_schema=StructType(StructField(field0,LongType,true)).\nIf you want to force running the query without schema validation, please set spark"
+  },
+  {
+    "case_id": "join__add_condition",
+    "operator": "stream_stream_join",
+    "change": "add extra join condition",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__add_filter_left",
+    "operator": "stream_stream_join",
+    "change": "add filter on left stream",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__change_watermark",
+    "operator": "stream_stream_join",
+    "change": "change watermark 10s->20s",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "fmgws__baseline",
+    "operator": "applyInPandasWithState",
+    "change": "same query",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "fmgws__change_state_schema",
+    "operator": "applyInPandasWithState",
+    "change": "add field to state schema",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = aa5a26cd-4086-43ed-bf11-c5b77b150cc5, runId = 4406a561-c1c7-470e-8dc9-1cd269501bdd] terminated with exception: [STATE_STORE_VALUE_SCHEMA_NOT_COMPATIBLE] Provided value schema does not match existing state value schema.\nPlease check number and type of fields.\nExisting value_schema=StructType(StructField(groupState,StructType(StructField(count,LongType,true)),true)) and new value_schema=StructType(StructField(groupState,StructType(StructField(count,LongType,true),Struct"
+  },
+  {
+    "case_id": "fmgws__remove_state_field",
+    "operator": "applyInPandasWithState",
+    "change": "remove all state fields",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = c4f62fe3-3f28-4651-9d18-969aea20d71d, runId = fb185f9f-c9f4-4c5b-9d25-ae2dc0fde11f] terminated with exception: head of empty list SQLSTATE: XXKST\n=== Streaming Query ===\nIdentifier: [id = c4f62fe3-3f28-4651-9d18-969aea20d71d, runId = fb185f9f-c9f4-4c5b-9d25-ae2dc0fde11f]\nCurrent Committed Offsets: {RateStreamV2[rowsPerSecond=1000, rampUpTimeSeconds=0, numPartitions=1: 3}\nCurrent Available Offsets: {RateStreamV2[rowsPerSecond=1000, rampUpTimeSeconds=0, numPartitions=1:"
+  },
+  {
+    "case_id": "fmgws__change_state_type",
+    "operator": "applyInPandasWithState",
+    "change": "change state type (long->double)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 7e3da119-673b-4172-9d3b-19d004ad3cd4, runId = 3e9118e2-adb4-4d88-b58b-bde43accc11f] terminated with exception: [STATE_STORE_VALUE_SCHEMA_NOT_COMPATIBLE] Provided value schema does not match existing state value schema.\nPlease check number and type of fields.\nExisting value_schema=StructType(StructField(groupState,StructType(StructField(count,LongType,true)),true)) and new value_schema=StructType(StructField(groupState,StructType(StructField(count,DoubleType,true)),tru"
+  },
+  {
+    "case_id": "fmgws__change_output_schema",
+    "operator": "applyInPandasWithState",
+    "change": "add field to output schema",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "fmgws__change_grouping_key",
+    "operator": "applyInPandasWithState",
+    "change": "change grouping mod (5->10)",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "fmgws__change_key_type",
+    "operator": "applyInPandasWithState",
+    "change": "change key type (long->string)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = af601515-f609-4b27-bfc0-e1dd58ff52d2, runId = b718fb35-e50d-4710-b711-69b61cbfbc49] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(key,LongType,true)) and new key_schema=StructType(StructField(key,StringType,true)).\nIf you want to force running the query without schema validation, please set spark.sql.stre"
+  },
+  {
+    "case_id": "cross__stateless_to_stateful",
+    "operator": "cross_operator",
+    "change": "stateless -> aggregation",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 6d0cad34-4ebf-4de3-9c19-659c05166345, runId = 2efa522b-6b9e-40d3-8076-ede53617eddb] terminated with exception: [CANNOT_LOAD_STATE_STORE.CANNOT_READ_DELTA_FILE_NOT_EXISTS] An error occurred during loading state. Error reading delta file file:/private/var/folders/tn/4zx8pfr90632pp9gq3cdfvdc0000gp/T/pytest-of-chris.grant/pytest-91/test_state_compat_matrix0/cross__stateless_to_stateful/checkpoint/state/0/0/1.delta of HDFSStateStoreProvider[id = (op=0,part=0),dir = file:/p"
+  },
+  {
+    "case_id": "cross__stateful_to_stateless",
+    "operator": "cross_operator",
+    "change": "aggregation -> stateless",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = c7af206c-54a8-4c79-b638-1e863433adb7, runId = beea4595-99b9-4f46-a2b2-4ffef2ab488a] terminated with exception: [STREAMING_STATEFUL_OPERATOR_NOT_MATCH_IN_STATE_METADATA] Streaming stateful operator name does not match with the operator in state metadata. This likely to happen when user adds/removes/changes stateful operator of existing streaming query.\nStateful operators in the metadata: [(OperatorId: 0 -> OperatorName: stateStoreSave)]; Stateful operators in current b"
+  },
+  {
+    "case_id": "cross__swap_agg_to_dedup",
+    "operator": "cross_operator",
+    "change": "aggregation -> dropDuplicates",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 238a865f-9444-4cca-8fc2-2929a331fec9, runId = ed3208e9-2d0a-4ba1-a37d-47beece5df9a] terminated with exception: [STREAMING_STATEFUL_OPERATOR_NOT_MATCH_IN_STATE_METADATA] Streaming stateful operator name does not match with the operator in state metadata. This likely to happen when user adds/removes/changes stateful operator of existing streaming query.\nStateful operators in the metadata: [(OperatorId: 0 -> OperatorName: stateStoreSave)]; Stateful operators in current b"
+  },
+  {
+    "case_id": "cross__add_second_op",
+    "operator": "cross_operator",
+    "change": "single agg -> agg + dedup chain",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = da75b181-d231-4eaa-aa13-aaaa811ccaa1, runId = dfc2f0bc-2012-4025-9fca-b340602cd2d2] terminated with exception: [STREAMING_STATEFUL_OPERATOR_NOT_MATCH_IN_STATE_METADATA] Streaming stateful operator name does not match with the operator in state metadata. This likely to happen when user adds/removes/changes stateful operator of existing streaming query.\nStateful operators in the metadata: [(OperatorId: 0 -> OperatorName: stateStoreSave)]; Stateful operators in current b"
+  },
+  {
+    "case_id": "agg__change_shuffle_partitions",
+    "operator": "aggregation",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup__change_shuffle_partitions",
+    "operator": "dropDuplicates",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "dedup_wm__change_shuffle_partitions",
+    "operator": "dropDuplicatesWithinWatermark",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "join__change_shuffle_partitions",
+    "operator": "stream_stream_join",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "fmgws__change_shuffle_partitions",
+    "operator": "applyInPandasWithState",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "tws__baseline",
+    "operator": "transformWithStateInPandas",
+    "change": "same query",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws__add_state_var",
+    "operator": "transformWithStateInPandas",
+    "change": "add new ValueState variable",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws__remove_state_var",
+    "operator": "transformWithStateInPandas",
+    "change": "remove state var + add new one",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws__add_list_state",
+    "operator": "transformWithStateInPandas",
+    "change": "add ListState variable",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws__add_map_state",
+    "operator": "transformWithStateInPandas",
+    "change": "add MapState variable",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws__widen_state_type",
+    "operator": "transformWithStateInPandas",
+    "change": "widen ValueState Long->Double",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws__change_key_type",
+    "operator": "transformWithStateInPandas",
+    "change": "change key type Long->String",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws__change_output_schema",
+    "operator": "transformWithStateInPandas",
+    "change": "widen output schema",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws__change_grouping_key",
+    "operator": "transformWithStateInPandas",
+    "change": "change grouping mod 5->10",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "rocksdb_agg__baseline",
+    "operator": "agg+rocksdb",
+    "change": "same query on RocksDB",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "rocksdb_agg__add_grouping_key",
+    "operator": "agg+rocksdb",
+    "change": "add grouping key on RocksDB",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 662b393d-b814-483f-b02f-32ec4224b3de, runId = 0554ae94-2461-4ff7-b109-34deecd0f356] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(window,StructType(StructField(start,TimestampType,true),StructField(end,TimestampType,true)),false)) and new key_schema=StructType(StructField(window,StructType(StructField(sta"
+  },
+  {
+    "case_id": "rocksdb_agg__add_aggregate",
+    "operator": "agg+rocksdb",
+    "change": "add aggregate on RocksDB",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = ae0fb3ee-5521-4e5f-a6e2-ba938e716193, runId = 2a56e6d8-c1d8-45d3-b6e1-7607f3e6a0c6] terminated with exception: [STATE_STORE_VALUE_SCHEMA_NOT_COMPATIBLE] Provided value schema does not match existing state value schema.\nPlease check number and type of fields.\nExisting value_schema=StructType(StructField(count,LongType,false)) and new value_schema=StructType(StructField(count,LongType,false),StructField(sum,LongType,true)).\nIf you want to force running the query without"
+  },
+  {
+    "case_id": "rocksdb_dedup__add_column",
+    "operator": "dedup+rocksdb",
+    "change": "add dedup column on RocksDB",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = b73c6195-beae-4e3a-949d-d96f8bfd43e9, runId = 61f73ad8-1bdb-4885-84f4-9acbebc97216] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(key,LongType,true)) and new key_schema=StructType(StructField(key,LongType,true),StructField(value,LongType,true)).\nIf you want to force running the query without schema valida"
+  },
+  {
+    "case_id": "rocksdb_join__change_equi_cols",
+    "operator": "join+rocksdb",
+    "change": "change equi-columns on RocksDB",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = e3c66e62-512f-4472-b5be-2dc8e2f42870, runId = 737190aa-e08c-4e71-aa52-0920854c9a4d] terminated with exception: [STATE_STORE_KEY_SCHEMA_NOT_COMPATIBLE] Provided key schema does not match existing state key schema.\nPlease check number and type of fields.\nExisting key_schema=StructType(StructField(field0,TimestampType,true)) and new key_schema=StructType(StructField(field0,LongType,true)).\nIf you want to force running the query without schema validation, please set spark"
+  },
+  {
+    "case_id": "rocksdb_join__change_type",
+    "operator": "join+rocksdb",
+    "change": "inner->left on RocksDB",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "tws__change_shuffle_partitions",
+    "operator": "transformWithStateInPandas",
+    "change": "change shuffle.partitions 2->4",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws_avro__baseline",
+    "operator": "tws+avro",
+    "change": "same query with Avro",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws_avro__add_state_var",
+    "operator": "tws+avro",
+    "change": "add new ValueState variable",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws_avro__remove_state_var",
+    "operator": "tws+avro",
+    "change": "remove state var + add new one",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws_avro__add_list_state",
+    "operator": "tws+avro",
+    "change": "add ListState variable",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws_avro__add_map_state",
+    "operator": "tws+avro",
+    "change": "add MapState variable",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws_avro__widen_state_type",
+    "operator": "tws+avro",
+    "change": "widen ValueState Long->Double",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "tws_avro__change_key_type",
+    "operator": "tws+avro",
+    "change": "change key type Long->String",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "avro_mig__enable_avro_on_tws",
+    "operator": "avro_migration",
+    "change": "turn on Avro mid-stream (TWS)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "avro_mig__disable_avro_on_tws",
+    "operator": "avro_migration",
+    "change": "turn off Avro mid-stream (TWS)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "fmgws_avro__baseline",
+    "operator": "fmgws+avro",
+    "change": "same query with Avro",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=applyInPandasWithState used within the query;\n~FlatMapGroupsInPandasWithState _fmgws_func(timestamp#4528, value#4529L, key#4530L)#4531, [key#4530L], [key#4532L, count#4533L], [StructField(count,LongType,true)], Append, NoTimeout\n+- ~Project [timestamp#4528, value#4529L, cast((value#4529L % cast(5 as bigint)) as bigint) AS key#4530L]\n   +- ~StreamingRelationV2 org.apache.spark.sql.execution.streaming.sources.Rat"
+  },
+  {
+    "case_id": "fmgws_avro__change_state_schema",
+    "operator": "fmgws+avro",
+    "change": "add field to state schema",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=applyInPandasWithState used within the query;\n~FlatMapGroupsInPandasWithState _fmgws_func(timestamp#4536, value#4537L, key#4538L)#4539, [key#4538L], [key#4540L, count#4541L], [StructField(count,LongType,true)], Append, NoTimeout\n+- ~Project [timestamp#4536, value#4537L, cast((value#4537L % cast(5 as bigint)) as bigint) AS key#4538L]\n   +- ~StreamingRelationV2 org.apache.spark.sql.execution.streaming.sources.Rat"
+  },
+  {
+    "case_id": "fmgws_avro__remove_state_field",
+    "operator": "fmgws+avro",
+    "change": "remove all state fields",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=applyInPandasWithState used within the query;\n~FlatMapGroupsInPandasWithState _fmgws_func(timestamp#4544, value#4545L, key#4546L)#4547, [key#4546L], [key#4548L, count#4549L], [StructField(count,LongType,true)], Append, NoTimeout\n+- ~Project [timestamp#4544, value#4545L, cast((value#4545L % cast(5 as bigint)) as bigint) AS key#4546L]\n   +- ~StreamingRelationV2 org.apache.spark.sql.execution.streaming.sources.Rat"
+  },
+  {
+    "case_id": "fmgws_avro__change_state_type",
+    "operator": "fmgws+avro",
+    "change": "change state type (long->double)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=applyInPandasWithState used within the query;\n~FlatMapGroupsInPandasWithState _fmgws_func(timestamp#4552, value#4553L, key#4554L)#4555, [key#4554L], [key#4556L, count#4557L], [StructField(count,LongType,true)], Append, NoTimeout\n+- ~Project [timestamp#4552, value#4553L, cast((value#4553L % cast(5 as bigint)) as bigint) AS key#4554L]\n   +- ~StreamingRelationV2 org.apache.spark.sql.execution.streaming.sources.Rat"
+  },
+  {
+    "case_id": "fmgws_avro__change_key_type",
+    "operator": "fmgws+avro",
+    "change": "change key type (long->string)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=applyInPandasWithState used within the query;\n~FlatMapGroupsInPandasWithState _fmgws_func(timestamp#4560, value#4561L, key#4562L)#4563, [key#4562L], [key#4564L, count#4565L], [StructField(count,LongType,true)], Append, NoTimeout\n+- ~Project [timestamp#4560, value#4561L, cast((value#4561L % cast(5 as bigint)) as bigint) AS key#4562L]\n   +- ~StreamingRelationV2 org.apache.spark.sql.execution.streaming.sources.Rat"
+  },
+  {
+    "case_id": "avro_agg__baseline",
+    "operator": "agg+avro",
+    "change": "same agg query with Avro",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=aggregation used within the query;\n~Aggregate [window#4574-T10000ms], [window#4574-T10000ms, count(value#4569L) AS cnt#4570L]\n+- ~Project [named_struct(start, knownnullable(precisetimestampconversion(((precisetimestampconversion(timestamp#4568-T10000ms, TimestampType, LongType) - CASE WHEN (((precisetimestampconversion(timestamp#4568-T10000ms, TimestampType, LongType) - 0) % 5000000) < cast(0 as bigint)) THEN ("
+  },
+  {
+    "case_id": "avro_agg__add_aggregate",
+    "operator": "agg+avro",
+    "change": "add aggregate with Avro",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=aggregation used within the query;\n~Aggregate [window#4583-T10000ms], [window#4583-T10000ms, count(value#4578L) AS cnt#4579L]\n+- ~Project [named_struct(start, knownnullable(precisetimestampconversion(((precisetimestampconversion(timestamp#4577-T10000ms, TimestampType, LongType) - CASE WHEN (((precisetimestampconversion(timestamp#4577-T10000ms, TimestampType, LongType) - 0) % 5000000) < cast(0 as bigint)) THEN ("
+  },
+  {
+    "case_id": "avro_agg__remove_aggregate",
+    "operator": "agg+avro",
+    "change": "remove aggregate with Avro",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=aggregation used within the query;\n~Aggregate [window#4594-T10000ms], [window#4594-T10000ms, count(value#4587L) AS cnt#4588L, sum(value#4587L) AS total#4589L]\n+- ~Project [named_struct(start, knownnullable(precisetimestampconversion(((precisetimestampconversion(timestamp#4586-T10000ms, TimestampType, LongType) - CASE WHEN (((precisetimestampconversion(timestamp#4586-T10000ms, TimestampType, LongType) - 0) % 500"
+  },
+  {
+    "case_id": "avro_agg__change_agg_function",
+    "operator": "agg+avro",
+    "change": "change agg function with Avro (sum->avg)",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=aggregation used within the query;\n~Aggregate [window#4606-T10000ms], [window#4606-T10000ms, count(value#4599L) AS cnt#4600L, sum(value#4599L) AS total#4601L]\n+- ~Project [named_struct(start, knownnullable(precisetimestampconversion(((precisetimestampconversion(timestamp#4598-T10000ms, TimestampType, LongType) - CASE WHEN (((precisetimestampconversion(timestamp#4598-T10000ms, TimestampType, LongType) - 0) % 500"
+  },
+  {
+    "case_id": "avro_agg__add_grouping_key",
+    "operator": "agg+avro",
+    "change": "add grouping key with Avro",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=aggregation used within the query;\n~Aggregate [window#4616-T10000ms], [window#4616-T10000ms, count(value#4611L) AS cnt#4612L]\n+- ~Project [named_struct(start, knownnullable(precisetimestampconversion(((precisetimestampconversion(timestamp#4610-T10000ms, TimestampType, LongType) - CASE WHEN (((precisetimestampconversion(timestamp#4610-T10000ms, TimestampType, LongType) - 0) % 5000000) < cast(0 as bigint)) THEN ("
+  },
+  {
+    "case_id": "avro_dedup__change_type",
+    "operator": "dedup+avro",
+    "change": "change dedup col type with Avro",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_FAILED",
+    "error_message": "V1 failed to start: State store encoding format as avro is not supported for operator=dropDuplicates used within the query;\n~Deduplicate [key#4621L]\n+- ~Project [timestamp#4619, value#4620L, cast((value#4620L % cast(10 as bigint)) as bigint) AS key#4621L]\n   +- ~StreamingRelationV2 org.apache.spark.sql.execution.streaming.sources.RateStreamProvider@7a68ff7d, rate, org.apache.spark.sql.execution.streaming.sources.RateStreamTable@6ce9bf49, [rowsPerSecond=1000, numPartitions=1], [timestamp#4619, va"
+  },
+  {
+    "case_id": "provider__hdfs_to_rocksdb_agg",
+    "operator": "provider_switch",
+    "change": "HDFS->RocksDB on agg",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "provider__hdfs_to_rocksdb_dedup",
+    "operator": "provider_switch",
+    "change": "HDFS->RocksDB on dedup",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "provider__rocksdb_to_hdfs_agg",
+    "operator": "provider_switch",
+    "change": "RocksDB->HDFS on agg",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v1_to_v2_agg",
+    "operator": "checkpoint_version",
+    "change": "v1->v2 on agg",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = d0cde1b7-08b7-4554-9cb0-2c79c497256a, runId = 6001e3ac-9a93-427f-baa1-dda132a99990] terminated with exception: Failed to read log file file:/private/var/folders/tn/4zx8pfr90632pp9gq3cdfvdc0000gp/T/pytest-of-chris.grant/pytest-91/test_state_compat_matrix0/cpv__v1_to_v2_agg/checkpoint/commits/4. [INVALID_LOG_VERSION.EXACT_MATCH_VERSION] UnsupportedLogVersion. The only supported log version is v2, but encountered v1. SQLSTATE: KD002 SQLSTATE: XXKST\n=== Streaming Query =="
+  },
+  {
+    "case_id": "cpv__v1_to_v2_dedup",
+    "operator": "checkpoint_version",
+    "change": "v1->v2 on dedup",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = b57b511c-6980-4cc4-88e2-1058a1988665, runId = 04a19d84-dd00-47b5-bdc3-3e9d931dab10] terminated with exception: Failed to read log file file:/private/var/folders/tn/4zx8pfr90632pp9gq3cdfvdc0000gp/T/pytest-of-chris.grant/pytest-91/test_state_compat_matrix0/cpv__v1_to_v2_dedup/checkpoint/commits/3. [INVALID_LOG_VERSION.EXACT_MATCH_VERSION] UnsupportedLogVersion. The only supported log version is v2, but encountered v1. SQLSTATE: KD002 SQLSTATE: XXKST\n=== Streaming Query "
+  },
+  {
+    "case_id": "cpv__v1_to_v2_join",
+    "operator": "checkpoint_version",
+    "change": "v1->v2 on join",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = 719467b5-3186-4e43-a647-aa34d0f6d57f, runId = 97adc110-d7dc-455a-8438-4c4773ed3696] terminated with exception: Failed to read log file file:/private/var/folders/tn/4zx8pfr90632pp9gq3cdfvdc0000gp/T/pytest-of-chris.grant/pytest-91/test_state_compat_matrix0/cpv__v1_to_v2_join/checkpoint/commits/2. [INVALID_LOG_VERSION.EXACT_MATCH_VERSION] UnsupportedLogVersion. The only supported log version is v2, but encountered v1. SQLSTATE: KD002 SQLSTATE: XXKST\n=== Streaming Query ="
+  },
+  {
+    "case_id": "cpv__v1_to_v2_fmgws",
+    "operator": "checkpoint_version",
+    "change": "v1->v2 on fmgws",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "STREAM_FAILED",
+    "error_message": "[STREAM_FAILED] Query [id = e69b7850-83f6-4946-b1e8-e6b9d4db0452, runId = 8a5a1615-ce8c-4d13-8e79-bc219d59e64d] terminated with exception: Failed to read log file file:/private/var/folders/tn/4zx8pfr90632pp9gq3cdfvdc0000gp/T/pytest-of-chris.grant/pytest-91/test_state_compat_matrix0/cpv__v1_to_v2_fmgws/checkpoint/commits/4. [INVALID_LOG_VERSION.EXACT_MATCH_VERSION] UnsupportedLogVersion. The only supported log version is v2, but encountered v1. SQLSTATE: KD002 SQLSTATE: XXKST\n=== Streaming Query "
+  },
+  {
+    "case_id": "cpv__v2_to_v1_agg",
+    "operator": "checkpoint_version",
+    "change": "v2->v1 on agg",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "cpv__v2_to_v1_dedup",
+    "operator": "checkpoint_version",
+    "change": "v2->v1 on dedup",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "cpv__v2_to_v1_join",
+    "operator": "checkpoint_version",
+    "change": "v2->v1 on join",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "cpv__v2_to_v1_fmgws",
+    "operator": "checkpoint_version",
+    "change": "v2->v1 on fmgws",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "cpv__v2_baseline_agg",
+    "operator": "checkpoint_version",
+    "change": "v2 baseline on agg",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "cpv__v2_baseline_dedup",
+    "operator": "checkpoint_version",
+    "change": "v2 baseline on dedup",
+    "compatible": false,
+    "spark_version": "4.0.2",
+    "error_class": "V1_NO_BATCHES",
+    "error_message": "V1 produced no batches"
+  },
+  {
+    "case_id": "cpv__v2_rocksdb_agg",
+    "operator": "checkpoint_version",
+    "change": "v2+RocksDB on agg",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  },
+  {
+    "case_id": "cpv__v2_rocksdb_dedup",
+    "operator": "checkpoint_version",
+    "change": "v2+RocksDB on dedup",
+    "compatible": true,
+    "spark_version": "4.0.2",
+    "error_class": "",
+    "error_message": ""
+  }
+]

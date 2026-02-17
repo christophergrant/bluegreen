@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "── pre-commit: ruff check ──"
+uv run ruff check src/ tests/
+
+echo "── pre-commit: ruff format --check ──"
+uv run ruff format --check src/ tests/
+
+echo "── pre-commit: ty check ──"
+uv run ty check
+
+echo "✓ all checks passed"
