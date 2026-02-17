@@ -1,0 +1,61 @@
+bundle:
+  name: bluegreen
+
+variables:
+  catalog:
+    description: Unity Catalog catalog (override per target)
+    default: cgrant
+  schema:
+    description: Unity Catalog schema
+    default: occ
+  volume:
+    description: Unity Catalog volume for checkpoints and signals
+    default: checkpoints
+  spark_version:
+    description: Databricks Runtime version
+    default: "16.2.x-scala2.12"
+  node_type_id:
+    description: Instance type for streaming clusters
+    default: "i3.xlarge"
+  instance_pool_id:
+    description: Instance pool for faster cluster startup
+    default: ""
+  bluegreen_mode:
+    description: "Deployment mode: blue-green (validated promotion) or hot-restart (immediate takeover)"
+    default: blue-green
+  otlp_endpoint:
+    description: OTLP gRPC endpoint for telemetry
+    default: ""
+  otlp_headers:
+    description: "Comma-separated key=value headers for OTLP auth"
+    default: ""
+
+artifacts:
+  bluegreen_whl:
+    type: whl
+    path: .
+    build: >
+      SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "dev") &&
+      printf 'GIT_SHA = "%s"\n' "$SHA" > src/bluegreen/_build_meta.py &&
+      uv build --wheel --out-dir dist
+
+workspace:
+  root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      bluegreen_mode: hot-restart
+
+  staging:
+    variables:
+      bluegreen_mode: blue-green
+
+  prod:
+    variables:
+      bluegreen_mode: blue-green
