@@ -21,7 +21,9 @@ resources:
               OTLP_HEADERS: ${var.otlp_headers}
           libraries:
             - whl: ../dist/*.whl
-          python_file: src/entrypoint.py
-          parameters:
-            - "--databricks-job-run-id"
-            - "{{job.run_id}}"
+          python_wheel_task:
+            package_name: bluegreen
+            entry_point: bluegreen
+            parameters:
+              - "--databricks-job-run-id"
+              - "{{job.run_id}}"
