@@ -9,5 +9,4 @@ build/
 *.egg
 artifacts/
 file\:*/
-uv.lock
 _runner/
