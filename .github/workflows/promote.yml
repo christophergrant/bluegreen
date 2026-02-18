@@ -1,0 +1,81 @@
+name: Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Databricks job ID (auto-detects GREEN run)"
+        required: true
+        type: string
+      signal_dir:
+        description: "Signal directory path in Volumes"
+        required: true
+        type: string
+        default: "/Volumes/cgrant/occ/checkpoints/signals/rtm"
+      timeout:
+        description: "Timeout in seconds for cutover to complete"
+        required: false
+        type: number
+        default: 300
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+
+jobs:
+  promote:
+    name: Promote GREEN → BLUE
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install bluegreen CLI
+        run: uv sync --extra cli
+
+      - name: Promote GREEN
+        run: |
+          uv run bluegreen promote \
+            --signal-dir "${{ inputs.signal_dir }}" \
+            --job-id "${{ inputs.job_id }}"
+
+      - name: Wait for cutover
+        run: |
+          GREEN_RUN_ID=$(uv run python -c "
+          from databricks.sdk import WorkspaceClient
+          runs = list(WorkspaceClient().jobs.list_runs(
+              job_id=int('${{ inputs.job_id }}'),
+              active_only=True
+          ))
+          print(max(r.run_id for r in runs))
+          ")
+          echo "GREEN_RUN_ID=$GREEN_RUN_ID" >> "$GITHUB_ENV"
+
+          uv run bluegreen wait \
+            --signal-dir "${{ inputs.signal_dir }}" \
+            --run-id "$GREEN_RUN_ID" \
+            --job-id "${{ inputs.job_id }}" \
+            --timeout ${{ inputs.timeout }}
+
+      - name: Cleanup signals
+        if: success()
+        run: |
+          uv run bluegreen cleanup \
+            --signal-dir "${{ inputs.signal_dir }}"
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "## Cutover Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Job ID:** ${{ inputs.job_id }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Signal Dir:** ${{ inputs.signal_dir }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **GREEN Run:** ${GREEN_RUN_ID:-unknown}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Status:** ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

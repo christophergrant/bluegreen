@@ -1789,6 +1789,11 @@ class StreamOperator:
                 break
             self._shutdown.wait(self.poll_seconds)
 
+        # Wait for the listener thread to finish (e.g. writing ack files)
+        # so that all shutdown side-effects are visible to the caller.
+        if self._listener.is_alive():
+            self._listener.join(timeout=30)
+
         if self._listener_failed.is_set():
             for s in self.streams:
                 with suppress(Exception):

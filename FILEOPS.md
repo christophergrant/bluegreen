@@ -10,13 +10,35 @@ fileops fixes this by pushing the work out to Spark executors. Reads happen via 
 
 ## Benchmarks
 
-**Test: 1,285 files / 38 MB (real Structured Streaming checkpoint directory)**
+### Small checkpoint directory (1,285 files / 38 MB)
 
 | Strategy | Time | Throughput | Files/sec |
 |---|---|---|---|
 | SDK Files API + 32 threads (baseline) | 47.2s | 0.80 MB/s | 27.2 |
 | Spark `binaryFile` + `mapInArrow` (32 partitions) | 8.1s | 4.69 MB/s | 158.6 |
 | `dbutils` parallel (16-worker cluster) | 3.4s | 11.2 MB/s | 378.0 |
+
+### Bulk copy at scale (10k files × 1 MB = 10 GB, 8× i3.xlarge)
+
+| Strategy | How it copies | Time | Throughput | Files/sec | Serverless | Classic |
+|---|---|---|---|---|:---:|:---:|
+| `fuse` | Spark metadata listing + FUSE fs copy | **90.4s** | 110.6 MB/s | 110.6 | Yes | Yes |
+| `dbutils` | `dbutils.fs.cp` (parallel flag) | 91.5s | ~109 MB/s | ~109 | No | Yes |
+| `spark` | Spark `binaryFile` read + `mapInArrow` write | 94.2s | 106.2 MB/s | 106.2 | Yes | Yes |
+
+All three are competitive at 1 MB file sizes. The differences show up at the edges:
+
+- **`spark`** — reads file content via Spark's `binaryFile` data source into a DataFrame column, then writes it to the destination via `mapInArrow` + FUSE. Works everywhere, but the content column hits Spark's ~2 GB per-column byte limit on large files.
+- **`fuse`** — also distributed across Spark executors, but the DataFrame only carries file paths (metadata-only listing). Each executor reads from source and writes to destination directly via FUSE. No content ever touches the DataFrame, so there's no file-size limit and less memory pressure.
+- **`dbutils`** — requires a classic cluster with `spark.databricks.service.dbutils.fs.parallel.enabled=true`. When the parallel flag is set, the driver lists files with a thread pool then launches a Spark job for the copies. Without the parallel flag it's single-threaded and takes 60+ minutes for the same workload. Does not work through Databricks Connect — must be called from the driver (notebook or job).
+
+### Strategy compatibility
+
+| | Serverless | Classic cluster | Databricks Connect | Notebooks | Large files (100 MB+) |
+|---|:---:|:---:|:---:|:---:|:---:|
+| `spark` (binaryFile) | Yes | Yes | Yes | Yes | No (2 GB limit) |
+| `fuse` (fs copy) | Yes | Yes | Yes | Yes | Yes |
+| `dbutils` (parallel) | No | Yes | No | Yes | Yes |
 
 Sync is even faster on subsequent runs — it diffs by path, size, and mtime, then only copies what changed.
 
@@ -95,25 +117,27 @@ Pass `-v` / `--verbose` for extended stats: timing percentiles (p50, p99), file-
 
 Three strategies, selected by `strategy=`:
 
-1. **`dbutils`** — on classic clusters, enables `spark.databricks.service.dbutils.fs.parallel.enabled` and delegates to the runtime's internal parallel copy. Fastest option when available.
+1. **`dbutils`** — on classic clusters, enables `spark.databricks.service.dbutils.fs.parallel.enabled` and delegates to the runtime's internal parallel copy. The driver lists files with a thread pool, then launches a Spark job for the actual copies. Only available on classic clusters, must be called from the driver (not through Connect).
 
-2. **`spark`** (default fallback) — `binaryFile` reads file contents into the DataFrame, `mapInArrow` writes to destination via FUSE. Works everywhere including Databricks Connect and serverless. Simple and fast for small-to-medium files.
+2. **`spark`** (default fallback) — Spark's `binaryFile` data source reads file content into a DataFrame column, then `mapInArrow` writes each file to the destination via FUSE. Both Spark strategies distribute work across executors, but this one carries the actual bytes through the DataFrame. Simple and fast for small-to-medium files, but the content column hits Spark's ~2 GB per-column byte limit on large files.
 
-3. **`fuse`** — metadata-only listing (no content column in the DataFrame), then each executor reads source and writes destination directly via FUSE. No file content ever touches the Spark DataFrame, so there's no ~2 GB per-column limit and dramatically less memory pressure. Use this for directories with large files (100s of MB+).
+3. **`fuse`** — also Spark-distributed, but the DataFrame only carries file paths (metadata-only listing via `binaryFile` with content pruned). Each executor reads the source file and writes the destination file directly via FUSE. No file content ever touches the DataFrame, so there's no size limit and dramatically less memory pressure. Same throughput as `spark` on small files, and the only safe option for large files.
 
 `auto` (the default) picks `dbutils` on clusters, falls back to `spark`. Use `strategy="fuse"` explicitly when your files are large.
 
-`sync` does a metadata-only listing of both source and destination (no content read for the diff), compares by path + size + modification time at microsecond precision, then reads content only for the delta. Pass `strategy="fuse"` to sync to avoid loading content for the copy step too.
+`sync` does a metadata-only listing of both source and destination (no content read for the diff), compares by path + size + modification time at microsecond precision, then copies only the delta. Pass `strategy="fuse"` to sync to use fs copy instead of binaryFile content for the copy step too.
 
 Files that vanish mid-copy (common with streaming checkpoint compaction) are silently skipped by default. Pass `error_on_vanished=True` if you want strict mode.
 
-### When to use `fuse` vs `spark`
+### When to use which
 
 | Scenario | Recommended | Why |
 |---|---|---|
 | Checkpoint dirs (many small files) | `spark` or `auto` | binaryFile batch-reads small files efficiently |
 | Large files (100 MB+) | `fuse` | Avoids 2 GB column limit, lower memory pressure |
 | Mixed (some large, some small) | `fuse` | Safe for all sizes, minor overhead on small files |
+| Classic cluster, driver context | `dbutils` or `auto` | Parallel flag makes it competitive, simplest code path |
+| Serverless or Connect | `spark` or `fuse` | dbutils not available |
 | Unknown / don't care | `auto` | Works for typical workloads |
 
 ## SQL Interface

@@ -10,3 +10,4 @@ build/
 artifacts/
 file\:*/
 uv.lock
+_runner/
