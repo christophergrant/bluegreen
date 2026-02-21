@@ -30,4 +30,4 @@ jobs:
         run: uv run ty check
 
       - name: Run tests
-        run: uv run pytest tests/ -v --ignore=tests/integration
+        run: uv run pytest tests/ -v --ignore=tests/integration -n auto --dist loadfile

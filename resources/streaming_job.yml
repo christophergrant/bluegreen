@@ -32,7 +32,7 @@ resources:
               - "{{job.run_id}}"
 
     houses_streaming:
-      name: "[${bundle.target}] Houses Streaming Pipeline"
+      name: "[${bundle.target}] Houses Streaming Pipeline (bundle test)"
       max_concurrent_runs: 2
       tags:
         bundle: bluegreen
