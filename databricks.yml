@@ -50,7 +50,7 @@ targets:
     mode: development
     default: true
     variables:
-      bluegreen_mode: hot-restart
+      bluegreen_mode: blue-green
 
   staging:
     variables:

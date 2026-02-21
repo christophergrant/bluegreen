@@ -26,6 +26,7 @@ fileops = [
 
 [project.scripts]
 bluegreen = "bluegreen.cli:main"
+bluegreen-run = "bluegreen.entrypoint:main"
 
 [dependency-groups]
 dev = [
