@@ -11,11 +11,13 @@ from bluegreen import StreamOperator, StructuredStream
 def build_stream(spark: SparkSession) -> StructuredStream:
     checkpoint_base = spark.conf.get("checkpoint_base")
     output_base = spark.conf.get("output_base")
+    rows_per_batch = spark.conf.get("stream_rows_per_batch", "1200")
+    num_partitions = spark.conf.get("stream_num_partitions", "4")
 
     df = (
         spark.readStream.format("rate-micro-batch")
-        .option("rowsPerBatch", "1200")
-        .option("numPartitions", "4")
+        .option("rowsPerBatch", rows_per_batch)
+        .option("numPartitions", num_partitions)
         .load()
         .withColumn("processing_time", current_timestamp())
         .withColumn(
