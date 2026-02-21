@@ -37,6 +37,7 @@ resources:
       tags:
         bundle: bluegreen
         managed_by: databricks-asset-bundles
+        test_marker: auto-rollout-skip-comment
       tasks:
         - task_key: stream
           new_cluster:
