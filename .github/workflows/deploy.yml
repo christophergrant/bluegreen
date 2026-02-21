@@ -36,16 +36,37 @@ jobs:
     environment: dev
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: databricks/setup-cli@main
+      - name: Resolve touched bundle from merged commit
+        id: resolve
+        env:
+          MERGE_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python .github/scripts/resolve_touched_bundles.py
 
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          python-version: "3.12"
+      - name: Deploy touched bundles to dev
+        if: steps.resolve.outputs.resolution_status == 'resolved' && steps.resolve.outputs.bundles_csv != ''
+        env:
+          BUNDLES_CSV: ${{ steps.resolve.outputs.bundles_csv }}
+        run: |
+          IFS=',' read -r -a BUNDLES <<< "$BUNDLES_CSV"
+          for BUNDLE in "${BUNDLES[@]}"; do
+            echo "Deploying bundle: $BUNDLE"
+            if [ "$BUNDLE" = "." ]; then
+              databricks bundle deploy -t dev
+            else
+              (cd "$BUNDLE" && databricks bundle deploy -t dev)
+            fi
+          done
 
-      - name: Deploy to dev
-        run: databricks bundle deploy -t dev
+      - name: Skip auto deploy when touched bundle cannot be inferred
+        if: steps.resolve.outputs.resolution_status != 'resolved' || steps.resolve.outputs.bundles_csv == ''
+        run: |
+          echo "Skipping auto deploy: touched bundle could not be resolved from commit ${GITHUB_SHA}."
+          echo "This is expected for ambiguous changes; follow-up guidance is posted on the PR."
 
   deploy-prod:
     name: Deploy to prod
@@ -99,6 +120,8 @@ jobs:
           PROMOTE_COMMANDS_MD: ${{ steps.suggest.outputs.promote_commands_md }}
           BUNDLE_HINT: ${{ steps.suggest.outputs.bundle_hint }}
           RESOURCE_HINT: ${{ steps.suggest.outputs.resource_hint }}
+          DEPLOY_MODE_HINT: ${{ steps.suggest.outputs.deploy_mode_hint }}
+          PROMOTE_REQUIRED: ${{ steps.suggest.outputs.promote_required }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}
         with:
@@ -107,8 +130,10 @@ jobs:
             const issue_number = context.payload.pull_request.number;
             const resolutionStatus = process.env.RESOLUTION_STATUS || "unknown";
             const resourceHint = process.env.RESOURCE_HINT || "unknown";
+            const deployModeHint = process.env.DEPLOY_MODE_HINT || "unknown";
+            const promoteRequired = (process.env.PROMOTE_REQUIRED || "true") === "true";
             const rolloutCommands = process.env.ROLLOUT_COMMANDS_MD || `- \`${process.env.ROLLOUT_CMD}\``;
-            const promoteCommands = process.env.PROMOTE_COMMANDS_MD || `- \`${process.env.PROMOTE_CMD}\``;
+            const promoteCommands = process.env.PROMOTE_COMMANDS_MD || "";
 
             const resultIcon = (result) => {
               switch (result) {
@@ -126,17 +151,23 @@ jobs:
             };
 
             let nextStepHeader = "### Next step after merge";
-            let nextStepLine = "Run `/rollout` to start GREEN, then `/promote` when ready to cut over.";
+            let nextStepLine = promoteRequired
+              ? "Deploy will auto-start GREEN when bundle/resource inference resolves cleanly. Review GREEN health from the post-deploy PR comment, then run `/promote`."
+              : "Deploy will auto-start hot-restart rollout when inference resolves cleanly. No manual `/promote` step is required.";
             if (resolutionStatus === "ambiguous_resource") {
               nextStepHeader = "### Action required after merge";
-              nextStepLine = `Auto rollout inference is ambiguous for resources \`${resourceHint}\`. Automatic green rollout will be skipped until you choose one resource.`;
+              nextStepLine = `Automatic GREEN start inference is ambiguous for resources \`${resourceHint}\`. Choose one resource and run \`/rollout\` manually after merge.`;
             } else if (resolutionStatus === "ambiguous_bundle") {
               nextStepHeader = "### Action required after merge";
-              nextStepLine = "Bundle inference is ambiguous. Automatic green rollout will be skipped until you choose a bundle and resource.";
+              nextStepLine = "Bundle inference is ambiguous. Automatic deploy/GREEN start will be skipped until you choose bundle and resource.";
             } else if (resolutionStatus === "resource_unknown") {
               nextStepHeader = "### Action required after merge";
-              nextStepLine = "No job resource could be inferred. Automatic green rollout will be skipped until you provide `resource=<job_resource>`.";
+              nextStepLine = "No job resource could be inferred. Automatic GREEN start will be skipped until you provide `resource=<job_resource>`.";
             }
+
+            const promoteSection = promoteRequired
+              ? `#### \`/promote\` options\n${promoteCommands || `- \`${process.env.PROMOTE_CMD}\``}`
+              : "#### `/promote`\nNo promote command is required for `hot-restart` mode.";
 
             const body = `${marker}
             ### Deploy workflow completed
@@ -147,6 +178,7 @@ jobs:
             - Inference status: \`${resolutionStatus}\`
             - Bundle hint: \`${process.env.BUNDLE_HINT || "unknown"}\`
             - Resource hint: \`${resourceHint}\`
+            - Deploy mode hint: \`${deployModeHint}\`
 
             ${nextStepHeader}
             ${nextStepLine}
@@ -154,8 +186,7 @@ jobs:
             #### `/rollout` options
             ${rolloutCommands}
 
-            #### `/promote` options
-            ${promoteCommands}
+            ${promoteSection}
             `;
 
             const { data: comments } = await github.rest.issues.listComments({

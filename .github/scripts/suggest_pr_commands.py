@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suggest /rollout and /promote commands for a PR based on changed files."""
+"""Suggest /rollout and mode-aware /promote commands for a PR."""
 
 from __future__ import annotations
 
@@ -74,6 +74,98 @@ def parse_job_keys(yaml_text: str) -> list[str]:
     return keys
 
 
+def parse_dev_deploy_mode(yaml_text: str) -> str | None:
+    in_targets = False
+    in_dev = False
+    in_variables = False
+    targets_indent = -1
+    dev_indent = -1
+    vars_indent = -1
+
+    for raw in yaml_text.splitlines():
+        line = raw.rstrip("\n")
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+
+        indent = len(line) - len(line.lstrip(" "))
+
+        if in_variables and indent <= vars_indent and stripped != "variables:":
+            in_variables = False
+        if in_dev and indent <= dev_indent and stripped != "dev:":
+            in_dev = False
+            in_variables = False
+        if in_targets and indent <= targets_indent and stripped != "targets:":
+            in_targets = False
+            in_dev = False
+            in_variables = False
+
+        if not in_targets and stripped == "targets:":
+            in_targets = True
+            targets_indent = indent
+            continue
+
+        if in_targets and not in_dev and stripped == "dev:" and indent == targets_indent + 2:
+            in_dev = True
+            dev_indent = indent
+            continue
+
+        if in_dev and not in_variables and stripped == "variables:" and indent > dev_indent:
+            in_variables = True
+            vars_indent = indent
+            continue
+
+        if in_variables and indent == vars_indent + 2:
+            for key in ("deploy_mode", "bluegreen_mode"):
+                match = re.match(rf"^{key}:\s*([A-Za-z0-9_-]+)\s*$", stripped)
+                if match:
+                    return match.group(1)
+
+    return None
+
+
+def parse_variable_default(yaml_text: str, var_name: str) -> str | None:
+    in_variables = False
+    in_var = False
+    variables_indent = -1
+    var_indent = -1
+
+    for raw in yaml_text.splitlines():
+        line = raw.rstrip("\n")
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+
+        indent = len(line) - len(line.lstrip(" "))
+
+        if in_var and indent <= var_indent and stripped != f"{var_name}:":
+            in_var = False
+        if in_variables and indent <= variables_indent and stripped != "variables:":
+            in_variables = False
+            in_var = False
+
+        if not in_variables and stripped == "variables:":
+            in_variables = True
+            variables_indent = indent
+            continue
+
+        if (
+            in_variables
+            and not in_var
+            and stripped == f"{var_name}:"
+            and indent == variables_indent + 2
+        ):
+            in_var = True
+            var_indent = indent
+            continue
+
+        if in_var and indent == var_indent + 2 and stripped.startswith("default:"):
+            value = stripped.split(":", 1)[1].strip().strip("'\"")
+            return value or None
+
+    return None
+
+
 def to_markdown_commands(commands: list[str]) -> str:
     return "\n".join(f"- `{cmd}`" for cmd in commands)
 
@@ -130,8 +222,21 @@ def main() -> None:
             selected_bundle = next(iter(candidates))
 
     resources: list[str] = []
+    deploy_mode_hint = "unknown"
     if selected_bundle is not None:
         bundle_dir = repo if selected_bundle == "." else repo / selected_bundle
+        config_path = bundle_dir / "databricks.yml"
+        if config_path.exists():
+            config_text = config_path.read_text(encoding="utf-8")
+            deploy_mode_hint = (
+                parse_dev_deploy_mode(config_text)
+                or parse_variable_default(config_text, "deploy_mode")
+                or parse_variable_default(config_text, "bluegreen_mode")
+                or "unknown"
+            )
+        if deploy_mode_hint not in {"blue-green", "hot-restart"}:
+            deploy_mode_hint = "unknown"
+
         resources_dir = bundle_dir / "resources"
         if resources_dir.exists():
             for yml in sorted(resources_dir.glob("*.yml")):
@@ -158,23 +263,35 @@ def main() -> None:
         resource_arg = f" resource={dedup_resources[0]}"
         resource_hint = dedup_resources[0]
         rollout_cmds = [f"/rollout target=dev{bundle_arg}{resource_arg}"]
-        promote_cmds = [f"/promote target=dev{bundle_arg}{resource_arg}"]
+        promote_cmds = [] if deploy_mode_hint == "hot-restart" else [
+            f"/promote target=dev{bundle_arg}{resource_arg}"
+        ]
     elif len(dedup_resources) > 1:
         resolution_status = "ambiguous_resource"
         resource_hint = ",".join(dedup_resources)
         rollout_cmds = [f"/rollout target=dev{bundle_arg} resource={r}" for r in dedup_resources]
-        promote_cmds = [f"/promote target=dev{bundle_arg} resource={r}" for r in dedup_resources]
+        promote_cmds = (
+            []
+            if deploy_mode_hint == "hot-restart"
+            else [f"/promote target=dev{bundle_arg} resource={r}" for r in dedup_resources]
+        )
     else:
         resolution_status = "resource_unknown"
         resource_hint = "unknown"
         rollout_cmds = [f"/rollout target=dev{bundle_arg} resource=<job_resource>"]
-        promote_cmds = [f"/promote target=dev{bundle_arg} resource=<job_resource>"]
+        promote_cmds = (
+            []
+            if deploy_mode_hint == "hot-restart"
+            else [f"/promote target=dev{bundle_arg} resource=<job_resource>"]
+        )
 
     if selected_bundle is None:
         resolution_status = "ambiguous_bundle"
 
     rollout_cmd = rollout_cmds[0]
-    promote_cmd = promote_cmds[0]
+    promote_cmd = promote_cmds[0] if promote_cmds else ""
+    promote_required = "false" if deploy_mode_hint == "hot-restart" else "true"
+    promote_commands_md = to_markdown_commands(promote_cmds) if promote_cmds else ""
 
     output_path = os.environ.get("GITHUB_OUTPUT")
     if not output_path:
@@ -184,10 +301,12 @@ def main() -> None:
         fh.write(f"resolution_status={resolution_status}\n")
         fh.write(f"bundle_hint={bundle_hint}\n")
         fh.write(f"resource_hint={resource_hint}\n")
+        fh.write(f"deploy_mode_hint={deploy_mode_hint}\n")
+        fh.write(f"promote_required={promote_required}\n")
         write_multiline_output(fh, "rollout_cmd", rollout_cmd)
         write_multiline_output(fh, "promote_cmd", promote_cmd)
         write_multiline_output(fh, "rollout_commands_md", to_markdown_commands(rollout_cmds))
-        write_multiline_output(fh, "promote_commands_md", to_markdown_commands(promote_cmds))
+        write_multiline_output(fh, "promote_commands_md", promote_commands_md)
 
 
 if __name__ == "__main__":

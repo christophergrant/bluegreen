@@ -20,7 +20,7 @@ variables:
   instance_pool_id:
     description: Instance pool for faster cluster startup
     default: ""
-  bluegreen_mode:
+  deploy_mode:
     description: "Deployment mode: blue-green (validated promotion) or hot-restart (immediate takeover)"
     default: blue-green
   otlp_endpoint:
@@ -50,12 +50,12 @@ targets:
     mode: development
     default: true
     variables:
-      bluegreen_mode: blue-green
+      deploy_mode: blue-green
 
   staging:
     variables:
-      bluegreen_mode: blue-green
+      deploy_mode: blue-green
 
   prod:
     variables:
-      bluegreen_mode: blue-green
+      deploy_mode: blue-green

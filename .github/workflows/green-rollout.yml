@@ -12,16 +12,16 @@ on:
         required: true
         type: string
         default: "/Volumes/cgrant/occ/checkpoints/signals/rtm"
+      deploy_mode:
+        description: "Deployment mode: blue-green or hot-restart"
+        required: false
+        type: string
+        default: "blue-green"
       observe_seconds:
-        description: "How long to observe GREEN before promotion"
+        description: "How long to observe GREEN after startup"
         required: false
         type: number
         default: 120
-      timeout:
-        description: "Timeout in seconds for promote wait"
-        required: false
-        type: number
-        default: 600
   workflow_call:
     inputs:
       job_id:
@@ -33,16 +33,16 @@ on:
         required: false
         type: string
         default: "/Volumes/cgrant/occ/checkpoints/signals/rtm"
+      deploy_mode:
+        description: "Deployment mode: blue-green or hot-restart"
+        required: false
+        type: string
+        default: "blue-green"
       observe_seconds:
-        description: "How long to observe GREEN before promotion"
+        description: "How long to observe GREEN after startup"
         required: false
         type: number
         default: 120
-      timeout:
-        description: "Timeout in seconds for promote wait"
-        required: false
-        type: number
-        default: 600
     outputs:
       green_run_id:
         description: "Started GREEN Databricks run ID"
@@ -57,7 +57,7 @@ env:
 
 jobs:
   rollout:
-    name: Start GREEN, Observe, Promote
+    name: Start and Observe GREEN
     runs-on: self-hosted
     outputs:
       green_run_id: ${{ steps.start_green.outputs.green_run_id }}
@@ -76,15 +76,22 @@ jobs:
         run: uv sync --extra cli
 
       - name: Verify BLUE is active
+        id: precheck_blue
         run: |
           uv run python - <<'PY'
+          import os
           from databricks.sdk import WorkspaceClient
 
           job_id = int("${{ inputs.job_id }}")
           runs = list(WorkspaceClient().jobs.list_runs(job_id=job_id, active_only=True))
           if len(runs) < 1:
               raise SystemExit(f"Expected at least one active run (BLUE), found {len(runs)}")
-          print(f"BLUE precheck: {len(runs)} active run(s)")
+          ids = sorted(r.run_id for r in runs)
+          blue_run_id = ids[0]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"blue_run_id={blue_run_id}\n")
+          print(f"BLUE precheck: active run IDs={ids}")
+          print(f"BLUE candidate run ID: {blue_run_id}")
           PY
 
       - name: Start GREEN run
@@ -114,6 +121,7 @@ jobs:
           PY
 
       - name: Confirm BLUE + GREEN overlap
+        if: inputs.deploy_mode != 'hot-restart'
         run: |
           uv run python - <<'PY'
           import time
@@ -134,6 +142,35 @@ jobs:
               raise SystemExit("Did not observe BLUE + GREEN overlap within 5 minutes")
           PY
 
+      - name: Wait for hot-restart handoff completion
+        if: inputs.deploy_mode == 'hot-restart'
+        run: |
+          uv run python - <<'PY'
+          import time
+          from databricks.sdk import WorkspaceClient
+
+          job_id = int("${{ inputs.job_id }}")
+          green_run_id = int("${{ env.GREEN_RUN_ID }}")
+          blue_run_id = int("${{ steps.precheck_blue.outputs.blue_run_id }}")
+          ws = WorkspaceClient()
+          deadline = time.time() + 600
+          while time.time() < deadline:
+              runs = list(ws.jobs.list_runs(job_id=job_id, active_only=True))
+              active_ids = {r.run_id for r in runs}
+              if green_run_id in active_ids and blue_run_id not in active_ids:
+                  print(
+                      "Hot-restart handoff complete. "
+                      f"BLUE run {blue_run_id} is no longer active. Active run IDs: {sorted(active_ids)}"
+                  )
+                  break
+              time.sleep(5)
+          else:
+              raise SystemExit(
+                  "Hot-restart handoff did not complete within timeout: "
+                  f"BLUE run {blue_run_id} still active."
+              )
+          PY
+
       - name: Observe GREEN
         run: |
           echo "Observing for ${{ inputs.observe_seconds }} seconds..."
@@ -147,33 +184,15 @@ jobs:
           echo "- GREEN Run ID: $GREEN_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
           echo "- Observe Seconds: ${{ inputs.observe_seconds }}" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Promote GREEN
-        run: |
-          uv run bluegreen promote \
-            --signal-dir "${{ inputs.signal_dir }}" \
-            --run-id "$GREEN_RUN_ID"
-
-      - name: Wait for cutover
-        run: |
-          uv run bluegreen wait \
-            --signal-dir "${{ inputs.signal_dir }}" \
-            --run-id "$GREEN_RUN_ID" \
-            --job-id "${{ inputs.job_id }}" \
-            --timeout "${{ inputs.timeout }}"
-
-      - name: Cleanup signals
-        if: success()
-        run: |
-          uv run bluegreen cleanup \
-            --signal-dir "${{ inputs.signal_dir }}"
-
       - name: Summary
         if: always()
         run: |
-          echo "## Rollout Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "## GREEN Start Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- Job ID: ${{ inputs.job_id }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Deploy Mode: ${{ inputs.deploy_mode }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Signal Dir: ${{ inputs.signal_dir }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- BLUE Candidate: ${{ steps.precheck_blue.outputs.blue_run_id }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- GREEN Run: ${GREEN_RUN_ID:-unknown}" >> "$GITHUB_STEP_SUMMARY"
           echo "- GREEN Run URL: ${GREEN_RUN_URL:-unknown}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Status: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

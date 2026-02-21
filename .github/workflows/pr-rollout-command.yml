@@ -21,7 +21,6 @@ jobs:
     outputs:
       should_run: ${{ steps.eval.outputs.should_run }}
       observe_seconds: ${{ steps.eval.outputs.observe_seconds }}
-      timeout: ${{ steps.eval.outputs.timeout }}
       target: ${{ steps.eval.outputs.target }}
       bundle_override: ${{ steps.eval.outputs.bundle_override }}
       resource_override: ${{ steps.eval.outputs.resource_override }}
@@ -40,7 +39,6 @@ jobs:
             const tokens = body.split(/\s+/).slice(1);
 
             let observe = 120;
-            let timeout = 600;
             let target = "dev";
             let bundleOverride = "";
             let resourceOverride = "";
@@ -49,7 +47,7 @@ jobs:
             let shouldRun = true;
             let reason = "accepted";
 
-            const numericKeys = new Set(["observe", "observe_seconds", "timeout", "job_id"]);
+            const numericKeys = new Set(["observe", "observe_seconds", "job_id"]);
             const stringKeys = new Set(["target", "bundle", "bundle_path", "resource", "signal_dir"]);
 
             for (const token of tokens) {
@@ -76,8 +74,6 @@ jobs:
                 }
                 if (key === "observe" || key === "observe_seconds") {
                   observe = parsed;
-                } else if (key === "timeout") {
-                  timeout = parsed;
                 } else if (key === "job_id") {
                   jobIdOverride = String(parsed);
                 }
@@ -123,7 +119,6 @@ jobs:
 
             core.setOutput("should_run", String(shouldRun));
             core.setOutput("observe_seconds", String(observe));
-            core.setOutput("timeout", String(timeout));
             core.setOutput("target", target);
             core.setOutput("bundle_override", bundleOverride);
             core.setOutput("resource_override", resourceOverride);
@@ -138,7 +133,6 @@ jobs:
         env:
           SHOULD_RUN: ${{ steps.eval.outputs.should_run }}
           OBSERVE_SECONDS: ${{ steps.eval.outputs.observe_seconds }}
-          TIMEOUT: ${{ steps.eval.outputs.timeout }}
           TARGET: ${{ steps.eval.outputs.target }}
           BUNDLE_OVERRIDE: ${{ steps.eval.outputs.bundle_override }}
           RESOURCE_OVERRIDE: ${{ steps.eval.outputs.resource_override }}
@@ -165,8 +159,7 @@ jobs:
             - Job ID override: \`${process.env.JOB_ID_OVERRIDE || "none"}\`
             - Signal Dir override: \`${process.env.SIGNAL_DIR_OVERRIDE || "none"}\`
             - Observe Seconds: \`${process.env.OBSERVE_SECONDS}\`
-            - Timeout: \`${process.env.TIMEOUT}\`
-            - Command format: \`/rollout target=dev bundle=path/to/bundle resource=rtm_streaming observe=180 timeout=900\`
+            - Command format: \`/rollout target=dev bundle=path/to/bundle resource=rtm_streaming observe=180\`
             `;
 
             await github.rest.issues.createComment({
@@ -186,6 +179,7 @@ jobs:
       resource: ${{ steps.resolve.outputs.resource }}
       job_id: ${{ steps.resolve.outputs.job_id }}
       signal_dir: ${{ steps.resolve.outputs.signal_dir }}
+      deploy_mode: ${{ steps.resolve.outputs.deploy_mode }}
       target: ${{ steps.resolve.outputs.target }}
     steps:
       - uses: actions/checkout@v4
@@ -215,8 +209,8 @@ jobs:
     with:
       job_id: ${{ needs.resolve.outputs.job_id }}
       signal_dir: ${{ needs.resolve.outputs.signal_dir }}
+      deploy_mode: ${{ needs.resolve.outputs.deploy_mode }}
       observe_seconds: ${{ fromJSON(needs.evaluate.outputs.observe_seconds) }}
-      timeout: ${{ fromJSON(needs.evaluate.outputs.timeout) }}
     secrets: inherit
 
   finalize:
@@ -239,6 +233,7 @@ jobs:
           RESOURCE: ${{ needs.resolve.outputs.resource || needs.evaluate.outputs.resource_override || 'unresolved' }}
           JOB_ID: ${{ needs.resolve.outputs.job_id }}
           SIGNAL_DIR: ${{ needs.resolve.outputs.signal_dir }}
+          DEPLOY_MODE: ${{ needs.resolve.outputs.deploy_mode || 'unknown' }}
           GREEN_RUN_ID: ${{ needs.rollout.outputs.green_run_id }}
           GREEN_RUN_URL: ${{ needs.rollout.outputs.green_run_url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -249,15 +244,30 @@ jobs:
             const issue_number = Number(process.env.PR_NUMBER);
             const resolveResult = process.env.RESOLVE_RESULT;
             const rolloutResult = process.env.ROLLOUT_RESULT;
+            const bundle = process.env.BUNDLE || ".";
+            const resource = process.env.RESOURCE || "";
+            const deployMode = process.env.DEPLOY_MODE || "unknown";
+            const isHotRestart = deployMode === "hot-restart";
+            const bundleArg = bundle !== "." ? ` bundle=${bundle}` : "";
+            const resourceArg = resource && resource !== "unresolved"
+              ? ` resource=${resource}`
+              : " resource=<job_resource>";
+            const promoteCmd = `/promote target=${process.env.TARGET || "dev"}${bundleArg}${resourceArg}`;
 
             let statusLine;
             if (resolveResult !== "success") {
               statusLine = `Could not resolve bundle/job from merged PR and bundle state (status: \`${resolveResult}\`).`;
             } else if (rolloutResult === "success") {
-              statusLine = "Green Rollout completed successfully.";
+              statusLine = isHotRestart
+                ? "Hot-restart rollout completed successfully. No manual `/promote` step is required."
+                : "GREEN run started successfully. Review GREEN health, then run `/promote`.";
             } else {
-              statusLine = `Green Rollout completed with status: \`${rolloutResult}\`.`;
+              statusLine = `GREEN start completed with status: \`${rolloutResult}\`.`;
             }
+
+            const postRolloutGuidance = isHotRestart
+              ? "- Promotion: not required in `hot-restart` mode."
+              : `- Promote command: \`${promoteCmd}\``;
 
             const greenRunLink = process.env.GREEN_RUN_URL
               ? `[${process.env.GREEN_RUN_ID || "open"}](${process.env.GREEN_RUN_URL})`
@@ -273,7 +283,9 @@ jobs:
             - Resource: \`${process.env.RESOURCE}\`
             - Job ID: \`${process.env.JOB_ID || "unresolved"}\`
             - Signal Dir: \`${process.env.SIGNAL_DIR || "unresolved"}\`
+            - Deploy Mode: \`${deployMode}\`
             - GREEN Run: ${greenRunLink}
+            ${postRolloutGuidance}
             `;
 
             const { data: comments } = await github.rest.issues.listComments({

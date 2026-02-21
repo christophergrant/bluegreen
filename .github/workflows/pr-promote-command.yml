@@ -179,6 +179,7 @@ jobs:
       resource: ${{ steps.resolve.outputs.resource }}
       job_id: ${{ steps.resolve.outputs.job_id }}
       signal_dir: ${{ steps.resolve.outputs.signal_dir }}
+      deploy_mode: ${{ steps.resolve.outputs.deploy_mode }}
       target: ${{ steps.resolve.outputs.target }}
     steps:
       - uses: actions/checkout@v4
@@ -203,7 +204,7 @@ jobs:
     needs:
       - evaluate
       - resolve
-    if: needs.evaluate.outputs.should_run == 'true' && needs.resolve.result == 'success'
+    if: needs.evaluate.outputs.should_run == 'true' && needs.resolve.result == 'success' && needs.resolve.outputs.deploy_mode != 'hot-restart'
     uses: ./.github/workflows/promote.yml
     with:
       job_id: ${{ needs.resolve.outputs.job_id }}
@@ -231,6 +232,9 @@ jobs:
           RESOURCE: ${{ needs.resolve.outputs.resource || needs.evaluate.outputs.resource_override || 'unresolved' }}
           JOB_ID: ${{ needs.resolve.outputs.job_id }}
           SIGNAL_DIR: ${{ needs.resolve.outputs.signal_dir }}
+          DEPLOY_MODE: ${{ needs.resolve.outputs.deploy_mode || 'unknown' }}
+          PROMOTE_GREEN_RUN_ID: ${{ needs.promote.outputs.green_run_id }}
+          PROMOTE_CUTOVER_SUMMARY: ${{ needs.promote.outputs.cutover_summary }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}
         with:
@@ -239,12 +243,31 @@ jobs:
             const issue_number = Number(process.env.PR_NUMBER);
             const resolveResult = process.env.RESOLVE_RESULT;
             const promoteResult = process.env.PROMOTE_RESULT;
+            const deployMode = process.env.DEPLOY_MODE || "unknown";
+            const cutoverSummaryRaw = process.env.PROMOTE_CUTOVER_SUMMARY || "";
+
+            let cutoverSummary = null;
+            if (cutoverSummaryRaw) {
+              try {
+                cutoverSummary = JSON.parse(cutoverSummaryRaw);
+              } catch {
+                cutoverSummary = null;
+              }
+            }
+            const greenRunId = process.env.PROMOTE_GREEN_RUN_ID || cutoverSummary?.green_run_id || "unknown";
+            const blueRunId = cutoverSummary?.blue_run_id || "unknown";
+            const elapsedSeconds = cutoverSummary?.elapsed_seconds ?? "unknown";
+            const blueStopVerification = promoteResult === "success" && blueRunId !== "unknown"
+              ? "confirmed"
+              : "unconfirmed";
 
             let statusLine;
             if (resolveResult !== "success") {
               statusLine = `Could not resolve bundle/job for promote (status: \`${resolveResult}\`).`;
+            } else if (deployMode === "hot-restart") {
+              statusLine = "Ignored `/promote`: deploy mode is `hot-restart`; `/rollout` already performs the handoff.";
             } else if (promoteResult === "success") {
-              statusLine = "Promote completed successfully.";
+              statusLine = "Promote completed successfully. BLUE shutdown was polled and this rollout is now closed.";
             } else {
               statusLine = `Promote completed with status: \`${promoteResult}\`.`;
             }
@@ -259,6 +282,11 @@ jobs:
             - Resource: \`${process.env.RESOURCE}\`
             - Job ID: \`${process.env.JOB_ID || "unresolved"}\`
             - Signal Dir: \`${process.env.SIGNAL_DIR || "unresolved"}\`
+            - Deploy Mode: \`${deployMode}\`
+            - GREEN Run ID: \`${greenRunId}\`
+            - BLUE Run ID: \`${blueRunId}\`
+            - BLUE stop verification: \`${blueStopVerification}\`
+            - Cutover elapsed seconds: \`${elapsedSeconds}\`
             `;
 
             const { data: comments } = await github.rest.issues.listComments({

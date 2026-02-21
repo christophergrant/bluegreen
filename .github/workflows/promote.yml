@@ -33,6 +33,13 @@ on:
         required: false
         type: number
         default: 300
+    outputs:
+      green_run_id:
+        description: "Detected GREEN run ID used for cutover wait"
+        value: ${{ jobs.promote.outputs.green_run_id }}
+      cutover_summary:
+        description: "JSON summary emitted by bluegreen wait"
+        value: ${{ jobs.promote.outputs.cutover_summary }}
 
 env:
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
@@ -42,6 +49,9 @@ jobs:
   promote:
     name: Promote GREEN → BLUE
     runs-on: self-hosted
+    outputs:
+      green_run_id: ${{ steps.discover_green.outputs.green_run_id }}
+      cutover_summary: ${{ steps.wait_cutover.outputs.cutover_summary }}
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +69,8 @@ jobs:
             --signal-dir "${{ inputs.signal_dir }}" \
             --job-id "${{ inputs.job_id }}"
 
-      - name: Wait for cutover
+      - name: Detect GREEN run ID
+        id: discover_green
         run: |
           GREEN_RUN_ID=$(uv run python -c "
           from databricks.sdk import WorkspaceClient
@@ -70,10 +81,14 @@ jobs:
           print(max(r.run_id for r in runs))
           ")
           echo "GREEN_RUN_ID=$GREEN_RUN_ID" >> "$GITHUB_ENV"
+          echo "green_run_id=$GREEN_RUN_ID" >> "$GITHUB_OUTPUT"
 
+      - name: Wait for cutover
+        id: wait_cutover
+        run: |
           uv run bluegreen wait \
             --signal-dir "${{ inputs.signal_dir }}" \
-            --run-id "$GREEN_RUN_ID" \
+            --run-id "${{ steps.discover_green.outputs.green_run_id }}" \
             --job-id "${{ inputs.job_id }}" \
             --timeout ${{ inputs.timeout }}
 

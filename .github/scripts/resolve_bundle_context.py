@@ -7,6 +7,7 @@ Reads inputs from environment variables and writes resolved outputs to GITHUB_OU
   - resource
   - job_id
   - signal_dir
+  - deploy_mode
   - resolution_status
   - available_resources
 """
@@ -60,6 +61,20 @@ def candidate_job_id(obj: object) -> str | None:
 
 
 def resolve_signal_dir(job: dict) -> str | None:
+    return resolve_spark_conf_value(job, keys=("signal_directory",))
+
+
+def resolve_deploy_mode(job: dict) -> str:
+    mode = resolve_spark_conf_value(job, keys=("deploy.mode", "bluegreen.mode"))
+    if not mode:
+        return "unknown"
+    mode = str(mode).strip()
+    if mode in {"blue-green", "hot-restart"}:
+        return mode
+    return "unknown"
+
+
+def resolve_spark_conf_value(job: dict, keys: tuple[str, ...]) -> str | None:
     settings = job.get("settings") or {}
     cluster_conf_by_key: dict[str, dict] = {}
 
@@ -71,18 +86,32 @@ def resolve_signal_dir(job: dict) -> str | None:
 
     for task in settings.get("tasks") or []:
         conf = ((task.get("new_cluster") or {}).get("spark_conf") or {})
-        if isinstance(conf, dict) and conf.get("signal_directory"):
-            return conf["signal_directory"]
+        if isinstance(conf, dict):
+            for conf_key in keys:
+                value = conf.get(conf_key)
+                if value:
+                    return str(value)
 
         job_cluster_key = task.get("job_cluster_key")
         if job_cluster_key and job_cluster_key in cluster_conf_by_key:
-            value = cluster_conf_by_key[job_cluster_key].get("signal_directory")
-            if value:
-                return value
+            task_cluster_conf = cluster_conf_by_key[job_cluster_key]
+            for conf_key in keys:
+                value = task_cluster_conf.get(conf_key)
+                if value:
+                    return str(value)
 
     top_level_conf = ((settings.get("new_cluster") or {}).get("spark_conf") or {})
-    if isinstance(top_level_conf, dict) and top_level_conf.get("signal_directory"):
-        return top_level_conf["signal_directory"]
+    if isinstance(top_level_conf, dict):
+        for conf_key in keys:
+            value = top_level_conf.get(conf_key)
+            if value:
+                return str(value)
+
+    for conf in cluster_conf_by_key.values():
+        for conf_key in keys:
+            value = conf.get(conf_key)
+            if value:
+                return str(value)
 
     return None
 
@@ -105,6 +134,7 @@ def write_outputs(
     resource: str,
     job_id: str,
     signal_dir: str,
+    deploy_mode: str,
     resolution_status: str,
     available_resources: str,
 ) -> None:
@@ -118,6 +148,7 @@ def write_outputs(
         fh.write(f"resource={resource}\n")
         fh.write(f"job_id={job_id}\n")
         fh.write(f"signal_dir={signal_dir}\n")
+        fh.write(f"deploy_mode={deploy_mode}\n")
         fh.write(f"resolution_status={resolution_status}\n")
         fh.write(f"available_resources={available_resources}\n")
 
@@ -155,7 +186,8 @@ def main() -> None:
         bundle_config = repo_root / selected_bundle / "databricks.yml"
         if not bundle_config.exists():
             raise SystemExit(
-                f"Bundle override '{bundle_override}' is invalid; expected {bundle_config.as_posix()} to exist."
+                f"Bundle override '{bundle_override}' is invalid; "
+                f"expected {bundle_config.as_posix()} to exist."
             )
     else:
         changed_files: list[str] = []
@@ -235,6 +267,7 @@ def main() -> None:
             resource="",
             job_id="",
             signal_dir="",
+            deploy_mode="unknown",
             resolution_status="ambiguous_resource",
             available_resources=available,
         )
@@ -261,8 +294,16 @@ def main() -> None:
                 f"Could not resolve job_id for resource '{selected_resource}' from bundle summary."
             )
 
+    job: dict = {}
     if signal_dir_override:
         signal_dir = signal_dir_override
+        try:
+            job_raw = run_cmd(["databricks", "jobs", "get", str(job_id), "-o", "json"])
+            job = json.loads(job_raw)
+        except SystemExit:
+            job = {}
+        except Exception:
+            job = {}
     else:
         job_raw = run_cmd(["databricks", "jobs", "get", str(job_id), "-o", "json"])
         job = json.loads(job_raw)
@@ -272,11 +313,14 @@ def main() -> None:
                 "Could not resolve signal_directory from deployed job settings. "
                 "Pass signal_dir=/Volumes/... explicitly."
             )
+    deploy_mode = resolve_deploy_mode(job) if job else "unknown"
 
     print(
-        f"Resolved bundle={selected_bundle} target={target} resource={selected_resource} job_id={job_id}"
+        f"Resolved bundle={selected_bundle} target={target} "
+        f"resource={selected_resource} job_id={job_id}"
     )
     print(f"Resolved signal_directory={signal_dir}")
+    print(f"Resolved deploy_mode={deploy_mode}")
 
     write_outputs(
         bundle=selected_bundle,
@@ -284,6 +328,7 @@ def main() -> None:
         resource=selected_resource,
         job_id=job_id,
         signal_dir=signal_dir,
+        deploy_mode=deploy_mode,
         resolution_status="resolved",
         available_resources=",".join(available_resource_keys),
     )

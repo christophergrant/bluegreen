@@ -13,7 +13,8 @@ resources:
             node_type_id: ${var.node_type_id}
             num_workers: 2
             spark_conf:
-              bluegreen.mode: ${var.bluegreen_mode}
+              bluegreen.mode: ${var.deploy_mode}
+              deploy.mode: ${var.deploy_mode}
               signal_directory: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/signals/rtm"
               checkpoint_base: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints/rtm"
               checkpoint_base_green: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints_green"
@@ -45,7 +46,8 @@ resources:
             node_type_id: ${var.node_type_id}
             num_workers: 2
             spark_conf:
-              bluegreen.mode: ${var.bluegreen_mode}
+              bluegreen.mode: ${var.deploy_mode}
+              deploy.mode: ${var.deploy_mode}
               signal_directory: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/signals/houses"
               checkpoint_base: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints/houses"
               checkpoint_base_green: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints_green_houses"

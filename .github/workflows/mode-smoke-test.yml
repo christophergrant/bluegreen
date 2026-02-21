@@ -1,0 +1,227 @@
+name: Mode Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Bundle target to test"
+        required: true
+        type: string
+        default: dev
+      bundle:
+        description: "Bundle path ('.' for repo root bundle)"
+        required: false
+        type: string
+        default: "."
+      resource:
+        description: "Job resource key to test"
+        required: true
+        type: string
+        default: rtm_streaming
+      signal_dir:
+        description: "Optional signal dir override (/Volumes/...)"
+        required: false
+        type: string
+        default: ""
+      job_id:
+        description: "Optional job ID override"
+        required: false
+        type: string
+        default: ""
+      observe_seconds:
+        description: "Seconds to observe GREEN in rollout"
+        required: false
+        type: number
+        default: 120
+      promote_timeout:
+        description: "Seconds to wait for promote cutover"
+        required: false
+        type: number
+        default: 600
+      test_blue_green:
+        description: "Run blue-green rollout + promote path"
+        required: false
+        type: boolean
+        default: true
+      test_hot_restart:
+        description: "Run hot-restart rollout path"
+        required: false
+        type: boolean
+        default: true
+      deploy_before_each_mode:
+        description: "Pre-deploy bundle with mode var before each test"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+
+concurrency:
+  group: mode-smoke-test-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve_blue_green:
+    name: Resolve blue-green context
+    if: inputs.test_blue_green
+    runs-on: self-hosted
+    outputs:
+      bundle: ${{ steps.resolve.outputs.bundle }}
+      resource: ${{ steps.resolve.outputs.resource }}
+      job_id: ${{ steps.resolve.outputs.job_id }}
+      signal_dir: ${{ steps.resolve.outputs.signal_dir }}
+      deploy_mode: ${{ steps.resolve.outputs.deploy_mode }}
+      target: ${{ steps.resolve.outputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: databricks/setup-cli@main
+
+      - name: Deploy bundle in blue-green mode
+        if: inputs.deploy_before_each_mode
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.bundle }}" = "." ]; then
+            databricks bundle deploy -t "${{ inputs.target }}" --var "deploy_mode=blue-green"
+          else
+            (cd "${{ inputs.bundle }}" && databricks bundle deploy -t "${{ inputs.target }}" --var "deploy_mode=blue-green")
+          fi
+
+      - id: resolve
+        env:
+          TARGET: ${{ inputs.target }}
+          BUNDLE_OVERRIDE: ${{ inputs.bundle }}
+          RESOURCE_OVERRIDE: ${{ inputs.resource }}
+          JOB_ID_OVERRIDE: ${{ inputs.job_id }}
+          SIGNAL_DIR_OVERRIDE: ${{ inputs.signal_dir }}
+        run: |
+          python .github/scripts/resolve_bundle_context.py
+
+      - name: Verify resolved mode is blue-green
+        run: |
+          if [ "${{ steps.resolve.outputs.deploy_mode }}" != "blue-green" ]; then
+            echo "Expected deploy_mode=blue-green, got '${{ steps.resolve.outputs.deploy_mode }}'" >&2
+            exit 1
+          fi
+
+  rollout_blue_green:
+    name: Smoke rollout (blue-green)
+    needs: resolve_blue_green
+    if: inputs.test_blue_green && needs.resolve_blue_green.result == 'success'
+    uses: ./.github/workflows/green-rollout.yml
+    with:
+      job_id: ${{ needs.resolve_blue_green.outputs.job_id }}
+      signal_dir: ${{ needs.resolve_blue_green.outputs.signal_dir }}
+      deploy_mode: blue-green
+      observe_seconds: ${{ inputs.observe_seconds }}
+    secrets: inherit
+
+  promote_blue_green:
+    name: Smoke promote (blue-green)
+    needs:
+      - resolve_blue_green
+      - rollout_blue_green
+    if: inputs.test_blue_green && needs.rollout_blue_green.result == 'success'
+    uses: ./.github/workflows/promote.yml
+    with:
+      job_id: ${{ needs.resolve_blue_green.outputs.job_id }}
+      signal_dir: ${{ needs.resolve_blue_green.outputs.signal_dir }}
+      timeout: ${{ inputs.promote_timeout }}
+    secrets: inherit
+
+  resolve_hot_restart:
+    name: Resolve hot-restart context
+    needs:
+      - resolve_blue_green
+      - rollout_blue_green
+      - promote_blue_green
+    if: always() && inputs.test_hot_restart && (inputs.test_blue_green == false || needs.promote_blue_green.result == 'success')
+    runs-on: self-hosted
+    outputs:
+      bundle: ${{ steps.resolve.outputs.bundle }}
+      resource: ${{ steps.resolve.outputs.resource }}
+      job_id: ${{ steps.resolve.outputs.job_id }}
+      signal_dir: ${{ steps.resolve.outputs.signal_dir }}
+      deploy_mode: ${{ steps.resolve.outputs.deploy_mode }}
+      target: ${{ steps.resolve.outputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: databricks/setup-cli@main
+
+      - name: Deploy bundle in hot-restart mode
+        if: inputs.deploy_before_each_mode
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.bundle }}" = "." ]; then
+            databricks bundle deploy -t "${{ inputs.target }}" --var "deploy_mode=hot-restart"
+          else
+            (cd "${{ inputs.bundle }}" && databricks bundle deploy -t "${{ inputs.target }}" --var "deploy_mode=hot-restart")
+          fi
+
+      - id: resolve
+        env:
+          TARGET: ${{ inputs.target }}
+          BUNDLE_OVERRIDE: ${{ inputs.bundle }}
+          RESOURCE_OVERRIDE: ${{ inputs.resource }}
+          JOB_ID_OVERRIDE: ${{ inputs.job_id }}
+          SIGNAL_DIR_OVERRIDE: ${{ inputs.signal_dir }}
+        run: |
+          python .github/scripts/resolve_bundle_context.py
+
+      - name: Verify resolved mode is hot-restart
+        run: |
+          if [ "${{ steps.resolve.outputs.deploy_mode }}" != "hot-restart" ]; then
+            echo "Expected deploy_mode=hot-restart, got '${{ steps.resolve.outputs.deploy_mode }}'" >&2
+            exit 1
+          fi
+
+  rollout_hot_restart:
+    name: Smoke rollout (hot-restart)
+    needs: resolve_hot_restart
+    if: inputs.test_hot_restart && needs.resolve_hot_restart.result == 'success'
+    uses: ./.github/workflows/green-rollout.yml
+    with:
+      job_id: ${{ needs.resolve_hot_restart.outputs.job_id }}
+      signal_dir: ${{ needs.resolve_hot_restart.outputs.signal_dir }}
+      deploy_mode: hot-restart
+      observe_seconds: ${{ inputs.observe_seconds }}
+    secrets: inherit
+
+  summary:
+    name: Mode smoke summary
+    needs:
+      - resolve_blue_green
+      - rollout_blue_green
+      - promote_blue_green
+      - resolve_hot_restart
+      - rollout_hot_restart
+    if: always()
+    runs-on: self-hosted
+    steps:
+      - name: Print summary
+        run: |
+          echo "## Mode Smoke Test Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Target: \`${{ inputs.target }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Bundle: \`${{ inputs.bundle }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Resource: \`${{ inputs.resource }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Test blue-green: \`${{ inputs.test_blue_green }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Test hot-restart: \`${{ inputs.test_hot_restart }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Deploy before each mode: \`${{ inputs.deploy_before_each_mode }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Job results" >> "$GITHUB_STEP_SUMMARY"
+          echo "- resolve_blue_green: \`${{ needs.resolve_blue_green.result }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- rollout_blue_green: \`${{ needs.rollout_blue_green.result }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- promote_blue_green: \`${{ needs.promote_blue_green.result }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- resolve_hot_restart: \`${{ needs.resolve_hot_restart.result }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- rollout_hot_restart: \`${{ needs.rollout_hot_restart.result }}\`" >> "$GITHUB_STEP_SUMMARY"

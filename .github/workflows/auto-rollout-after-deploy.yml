@@ -1,4 +1,4 @@
-name: Auto Rollout After Deploy
+name: Auto Green After Deploy
 
 on:
   workflow_run:
@@ -35,6 +35,25 @@ jobs:
             const merged = prs.find((pr) => pr.merged_at && pr.base?.ref === "main");
             core.setOutput("pr_number", merged ? String(merged.number) : "");
 
+  resolve-bundles:
+    name: Resolve touched bundles from deployed commit
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+    runs-on: self-hosted
+    outputs:
+      bundle_resolution_status: ${{ steps.resolve_bundles.outputs.resolution_status }}
+      bundles_csv: ${{ steps.resolve_bundles.outputs.bundles_csv }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - id: resolve_bundles
+        env:
+          MERGE_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          python .github/scripts/resolve_touched_bundles.py
+
   resolve:
     name: Resolve bundle context from deployed commit
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
@@ -44,6 +63,7 @@ jobs:
       resource: ${{ steps.resolve.outputs.resource }}
       job_id: ${{ steps.resolve.outputs.job_id }}
       signal_dir: ${{ steps.resolve.outputs.signal_dir }}
+      deploy_mode: ${{ steps.resolve.outputs.deploy_mode }}
       target: ${{ steps.resolve.outputs.target }}
       resolution_status: ${{ steps.resolve.outputs.resolution_status }}
       available_resources: ${{ steps.resolve.outputs.available_resources }}
@@ -65,21 +85,22 @@ jobs:
           python .github/scripts/resolve_bundle_context.py
 
   rollout:
-    name: Start GREEN and promote automatically
+    name: Start GREEN automatically
     needs: resolve
     if: needs.resolve.result == 'success' && needs.resolve.outputs.resolution_status == 'resolved'
     uses: ./.github/workflows/green-rollout.yml
     with:
       job_id: ${{ needs.resolve.outputs.job_id }}
       signal_dir: ${{ needs.resolve.outputs.signal_dir }}
+      deploy_mode: ${{ needs.resolve.outputs.deploy_mode }}
       observe_seconds: 120
-      timeout: 600
     secrets: inherit
 
   comment-pr:
-    name: Comment auto-rollout result on PR
+    name: Comment auto GREEN status on PR
     needs:
       - find-pr
+      - resolve-bundles
       - resolve
       - rollout
     if: always() && needs.find-pr.outputs.pr_number != ''
@@ -101,8 +122,11 @@ jobs:
           RESOURCE: ${{ needs.resolve.outputs.resource }}
           JOB_ID: ${{ needs.resolve.outputs.job_id }}
           SIGNAL_DIR: ${{ needs.resolve.outputs.signal_dir }}
+          DEPLOY_MODE: ${{ needs.resolve.outputs.deploy_mode || 'unknown' }}
           GREEN_RUN_ID: ${{ needs.rollout.outputs.green_run_id }}
           GREEN_RUN_URL: ${{ needs.rollout.outputs.green_run_url }}
+          BUNDLE_RESOLUTION_STATUS: ${{ needs.resolve-bundles.outputs.bundle_resolution_status }}
+          BUNDLE_CANDIDATES: ${{ needs.resolve-bundles.outputs.bundles_csv }}
           MERGE_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}
@@ -114,6 +138,16 @@ jobs:
             const resolutionStatus = process.env.RESOLUTION_STATUS || "unknown";
             const rolloutResult = process.env.ROLLOUT_RESULT;
             const bundle = process.env.BUNDLE || ".";
+            const resource = process.env.RESOURCE || "";
+            const deployMode = process.env.DEPLOY_MODE || "unknown";
+            const isHotRestart = deployMode === "hot-restart";
+            const bundleArg = bundle !== "." ? ` bundle=${bundle}` : "";
+            const rolloutCmd = `/rollout target=dev${bundleArg}${resource ? ` resource=${resource}` : " resource=<job_resource>"}`;
+            const promoteCmd = `/promote target=dev${bundleArg}${resource ? ` resource=${resource}` : " resource=<job_resource>"}`;
+            const bundleCandidates = (process.env.BUNDLE_CANDIDATES || "")
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean);
             const resources = (process.env.AVAILABLE_RESOURCES || "")
               .split(",")
               .map((s) => s.trim())
@@ -123,25 +157,48 @@ jobs:
             let guidance = "";
 
             if (resolveResult !== "success") {
-              statusLine = `Auto rollout context resolution failed (status: \`${resolveResult}\`).`;
+              statusLine = `Could not resolve touched bundle/resource for automatic GREEN start (status: \`${resolveResult}\`).`;
+              if (bundleCandidates.length > 0) {
+                const rolloutCmds = bundleCandidates
+                  .map((b) => b === "."
+                    ? "- `/rollout target=dev resource=<job_resource>`"
+                    : `- \`/rollout target=dev bundle=${b} resource=<job_resource>\``)
+                  .join("\n");
+                guidance = `\n### What to run now\nPick the right bundle/resource and run:\n${rolloutCmds}\n`;
+              } else {
+                guidance = "\n### What to run now\n- `/rollout target=dev bundle=<bundle_path> resource=<job_resource>`\n";
+              }
             } else if (resolutionStatus === "ambiguous_resource") {
-              statusLine = "Action required: auto rollout was skipped because this bundle has multiple job resources and no single resource could be inferred.";
-              const bundleArg = bundle !== "." ? ` bundle=${bundle}` : "";
+              statusLine = "Action required: automatic GREEN start was skipped because multiple job resources were inferred.";
               if (resources.length > 0) {
                 const rolloutCmds = resources
                   .map((r) => `- \`/rollout target=dev${bundleArg} resource=${r}\``)
                   .join("\n");
-                const promoteCmds = resources
-                  .map((r) => `- \`/promote target=dev${bundleArg} resource=${r}\``)
-                  .join("\n");
-                guidance = `\n### What to run now\nPick one resource and run:\n${rolloutCmds}\n\nAfter GREEN is healthy, run:\n${promoteCmds}\n`;
+                if (isHotRestart) {
+                  guidance = `\n### What to run now\nPick one resource and run:\n${rolloutCmds}\n`;
+                } else {
+                  const promoteCmds = resources
+                    .map((r) => `- \`/promote target=dev${bundleArg} resource=${r}\``)
+                    .join("\n");
+                  guidance = `\n### What to run now\nPick one resource and run:\n${rolloutCmds}\n\nAfter GREEN is healthy, run:\n${promoteCmds}\n`;
+                }
               } else {
                 guidance = "\n### What to run now\n- `/rollout target=dev bundle=<bundle_path> resource=<job_resource>`\n";
               }
             } else if (rolloutResult === "success") {
-              statusLine = "Auto green rollout completed successfully.";
+              if (isHotRestart) {
+                statusLine = "Hot-restart rollout completed successfully. No manual `/promote` step is required.";
+                guidance = "\n### Next step\nNo promote command is required for `hot-restart` mode.\n";
+              } else {
+                statusLine = "GREEN run started successfully. Review GREEN output/health, then run `/promote`.";
+                guidance = `\n### Ready for manual promote\n- \`${promoteCmd}\`\n`;
+              }
+            } else if (rolloutResult === "skipped") {
+              statusLine = "Automatic GREEN start was skipped.";
+              guidance = `\n### What to run now\n- \`${rolloutCmd}\`\n`;
             } else {
-              statusLine = `Auto green rollout completed with status: \`${rolloutResult}\`.`;
+              statusLine = `Automatic GREEN start completed with status: \`${rolloutResult}\`.`;
+              guidance = `\n### What to run now\n- \`${rolloutCmd}\`\n`;
             }
 
             const greenRunLink = process.env.GREEN_RUN_URL
@@ -149,17 +206,18 @@ jobs:
               : (process.env.GREEN_RUN_ID || "unknown");
 
             const body = `${marker}
-            ### Auto Rollout After Deploy
+            ### Auto GREEN After Deploy
             ${statusLine}
             - Actions run: [#${process.env.RUN_ID}](${process.env.RUN_URL})
             - Deployed commit: \`${process.env.MERGE_COMMIT_SHA}\`
             - Resolve status: \`${resolveResult}\`
             - Resolution status: \`${resolutionStatus}\`
-            - Rollout status: \`${rolloutResult}\`
+            - GREEN start status: \`${rolloutResult}\`
             - Bundle: \`${process.env.BUNDLE || "unresolved"}\`
-            - Resource: \`${process.env.RESOURCE || "unresolved"}\`
+            - Resource: \`${resource || "unresolved"}\`
             - Job ID: \`${process.env.JOB_ID || "unresolved"}\`
             - Signal Dir: \`${process.env.SIGNAL_DIR || "unresolved"}\`
+            - Deploy Mode: \`${deployMode}\`
             - GREEN Run: ${greenRunLink}
             ${guidance}
             `;
