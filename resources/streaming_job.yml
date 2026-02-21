@@ -15,7 +15,9 @@ resources:
             spark_conf:
               bluegreen.mode: ${var.bluegreen_mode}
               signal_directory: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/signals/rtm"
+              checkpoint_base: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints/rtm"
               checkpoint_base_green: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints_green"
+              output_base: "${var.catalog}.${var.schema}"
             spark_env_vars:
               OTLP_ENDPOINT: ${var.otlp_endpoint}
               OTLP_HEADERS: ${var.otlp_headers}
@@ -23,7 +25,7 @@ resources:
             - whl: ../dist/*.whl
           python_wheel_task:
             package_name: bluegreen
-            entry_point: bluegreen
+            entry_point: bluegreen-run
             parameters:
               - "--databricks-job-run-id"
               - "{{job.run_id}}"
