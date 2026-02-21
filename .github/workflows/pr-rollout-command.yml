@@ -239,6 +239,8 @@ jobs:
           RESOURCE: ${{ needs.resolve.outputs.resource || needs.evaluate.outputs.resource_override || 'unresolved' }}
           JOB_ID: ${{ needs.resolve.outputs.job_id }}
           SIGNAL_DIR: ${{ needs.resolve.outputs.signal_dir }}
+          GREEN_RUN_ID: ${{ needs.rollout.outputs.green_run_id }}
+          GREEN_RUN_URL: ${{ needs.rollout.outputs.green_run_url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}
         with:
@@ -257,6 +259,10 @@ jobs:
               statusLine = `Green Rollout completed with status: \`${rolloutResult}\`.`;
             }
 
+            const greenRunLink = process.env.GREEN_RUN_URL
+              ? `[${process.env.GREEN_RUN_ID || "open"}](${process.env.GREEN_RUN_URL})`
+              : (process.env.GREEN_RUN_ID || "unknown");
+
             const body = `${marker}
             ${statusLine}
             - Actions run: [#${process.env.RUN_ID}](${process.env.RUN_URL})
@@ -267,6 +273,7 @@ jobs:
             - Resource: \`${process.env.RESOURCE}\`
             - Job ID: \`${process.env.JOB_ID || "unresolved"}\`
             - Signal Dir: \`${process.env.SIGNAL_DIR || "unresolved"}\`
+            - GREEN Run: ${greenRunLink}
             `;
 
             const { data: comments } = await github.rest.issues.listComments({

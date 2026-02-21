@@ -43,6 +43,13 @@ on:
         required: false
         type: number
         default: 600
+    outputs:
+      green_run_id:
+        description: "Started GREEN Databricks run ID"
+        value: ${{ jobs.rollout.outputs.green_run_id }}
+      green_run_url:
+        description: "Started GREEN Databricks run URL"
+        value: ${{ jobs.rollout.outputs.green_run_url }}
 
 env:
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
@@ -52,6 +59,9 @@ jobs:
   rollout:
     name: Start GREEN, Observe, Promote
     runs-on: self-hosted
+    outputs:
+      green_run_id: ${{ steps.start_green.outputs.green_run_id }}
+      green_run_url: ${{ steps.start_green.outputs.green_run_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -78,8 +88,10 @@ jobs:
           PY
 
       - name: Start GREEN run
+        id: start_green
         run: |
           uv run python - <<'PY'
+          import os
           from databricks.sdk import WorkspaceClient
 
           job_id = int("${{ inputs.job_id }}")
@@ -88,9 +100,17 @@ jobs:
           run_id = resp.response.run_id
           if not run_id:
               raise SystemExit("run_now did not return a run_id")
-          with open("${{ github.env }}", "a") as f:
+          run = ws.jobs.get_run(run_id=run_id)
+          run_url = getattr(run, "run_page_url", "") or ""
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
               f.write(f"GREEN_RUN_ID={run_id}\n")
+              f.write(f"GREEN_RUN_URL={run_url}\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"green_run_id={run_id}\n")
+              f.write(f"green_run_url={run_url}\n")
           print(f"Started GREEN run: {run_id}")
+          if run_url:
+              print(f"GREEN run URL: {run_url}")
           PY
 
       - name: Confirm BLUE + GREEN overlap
@@ -155,4 +175,5 @@ jobs:
           echo "- Job ID: ${{ inputs.job_id }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Signal Dir: ${{ inputs.signal_dir }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- GREEN Run: ${GREEN_RUN_ID:-unknown}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- GREEN Run URL: ${GREEN_RUN_URL:-unknown}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Status: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
