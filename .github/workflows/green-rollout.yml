@@ -22,6 +22,27 @@ on:
         required: false
         type: number
         default: 600
+  workflow_call:
+    inputs:
+      job_id:
+        description: "Databricks job ID for [dev] RTM Streaming Pipeline"
+        required: true
+        type: string
+      signal_dir:
+        description: "Signal directory path in Volumes"
+        required: false
+        type: string
+        default: "/Volumes/cgrant/occ/checkpoints/signals/rtm"
+      observe_seconds:
+        description: "How long to observe GREEN before promotion"
+        required: false
+        type: number
+        default: 120
+      timeout:
+        description: "Timeout in seconds for promote wait"
+        required: false
+        type: number
+        default: 600
 
 env:
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}

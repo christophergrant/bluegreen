@@ -1,0 +1,290 @@
+name: PR Promote Command
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+
+jobs:
+  evaluate:
+    name: Evaluate /promote command
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/promote')
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.eval.outputs.should_run }}
+      timeout: ${{ steps.eval.outputs.timeout }}
+      target: ${{ steps.eval.outputs.target }}
+      bundle_override: ${{ steps.eval.outputs.bundle_override }}
+      resource_override: ${{ steps.eval.outputs.resource_override }}
+      job_id_override: ${{ steps.eval.outputs.job_id_override }}
+      signal_dir_override: ${{ steps.eval.outputs.signal_dir_override }}
+      reason: ${{ steps.eval.outputs.reason }}
+      pr_number: ${{ steps.eval.outputs.pr_number }}
+      merge_commit_sha: ${{ steps.eval.outputs.merge_commit_sha }}
+    steps:
+      - id: eval
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issueNumber = context.payload.issue.number;
+            const body = (context.payload.comment.body || "").trim();
+            const tokens = body.split(/\s+/).slice(1);
+
+            let timeout = 300;
+            let target = "dev";
+            let bundleOverride = "";
+            let resourceOverride = "";
+            let jobIdOverride = "";
+            let signalDirOverride = "";
+            let shouldRun = true;
+            let reason = "accepted";
+
+            const numericKeys = new Set(["timeout", "job_id"]);
+            const stringKeys = new Set(["target", "bundle", "bundle_path", "resource", "signal_dir"]);
+
+            for (const token of tokens) {
+              if (!token.includes("=")) {
+                shouldRun = false;
+                reason = `invalid argument format '${token}', expected key=value`;
+                break;
+              }
+
+              const [key, rawValue] = token.split("=", 2);
+              const value = (rawValue || "").trim();
+              if (!value) {
+                shouldRun = false;
+                reason = `missing value for ${key}`;
+                break;
+              }
+
+              if (numericKeys.has(key)) {
+                const parsed = Number(value);
+                if (!Number.isInteger(parsed) || parsed <= 0) {
+                  shouldRun = false;
+                  reason = `invalid numeric value for ${key}`;
+                  break;
+                }
+                if (key === "timeout") {
+                  timeout = parsed;
+                } else if (key === "job_id") {
+                  jobIdOverride = String(parsed);
+                }
+                continue;
+              }
+
+              if (!stringKeys.has(key)) {
+                shouldRun = false;
+                reason = `unsupported argument '${key}'`;
+                break;
+              }
+
+              if (key === "target") {
+                target = value;
+              } else if (key === "bundle" || key === "bundle_path") {
+                bundleOverride = value;
+              } else if (key === "resource") {
+                resourceOverride = value;
+              } else if (key === "signal_dir") {
+                signalDirOverride = value;
+              }
+            }
+
+            const allowed = ["OWNER", "MEMBER", "COLLABORATOR"];
+            if (!allowed.includes(context.payload.comment.author_association)) {
+              shouldRun = false;
+              reason = "only OWNER, MEMBER, or COLLABORATOR can run /promote";
+            }
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: issueNumber,
+            });
+
+            if (!pr.merged) {
+              shouldRun = false;
+              reason = "PR is not merged yet; promote is only allowed post-merge";
+            } else if (pr.base.ref !== "main") {
+              shouldRun = false;
+              reason = "PR base branch must be main";
+            }
+
+            core.setOutput("should_run", String(shouldRun));
+            core.setOutput("timeout", String(timeout));
+            core.setOutput("target", target);
+            core.setOutput("bundle_override", bundleOverride);
+            core.setOutput("resource_override", resourceOverride);
+            core.setOutput("job_id_override", jobIdOverride);
+            core.setOutput("signal_dir_override", signalDirOverride);
+            core.setOutput("reason", reason);
+            core.setOutput("pr_number", String(issueNumber));
+            core.setOutput("merge_commit_sha", pr.merge_commit_sha || "");
+
+      - name: Acknowledge command on PR
+        uses: actions/github-script@v7
+        env:
+          SHOULD_RUN: ${{ steps.eval.outputs.should_run }}
+          TIMEOUT: ${{ steps.eval.outputs.timeout }}
+          TARGET: ${{ steps.eval.outputs.target }}
+          BUNDLE_OVERRIDE: ${{ steps.eval.outputs.bundle_override }}
+          RESOURCE_OVERRIDE: ${{ steps.eval.outputs.resource_override }}
+          JOB_ID_OVERRIDE: ${{ steps.eval.outputs.job_id_override }}
+          SIGNAL_DIR_OVERRIDE: ${{ steps.eval.outputs.signal_dir_override }}
+          REASON: ${{ steps.eval.outputs.reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
+        with:
+          script: |
+            const marker = `<!-- promote-command:${process.env.RUN_ID} -->`;
+            const issue_number = context.payload.issue.number;
+            const accepted = process.env.SHOULD_RUN === "true";
+            const statusLine = accepted
+              ? "Accepted `/promote` command. Resolving bundle/job context from merged PR changes and bundle state."
+              : `Ignored \`/promote\`: ${process.env.REASON}.`;
+
+            const body = `${marker}
+            ${statusLine}
+            - Actions run: [#${process.env.RUN_ID}](${process.env.RUN_URL})
+            - Target: \`${process.env.TARGET}\`
+            - Bundle override: \`${process.env.BUNDLE_OVERRIDE || "auto"}\`
+            - Resource override: \`${process.env.RESOURCE_OVERRIDE || "auto"}\`
+            - Job ID override: \`${process.env.JOB_ID_OVERRIDE || "none"}\`
+            - Signal Dir override: \`${process.env.SIGNAL_DIR_OVERRIDE || "none"}\`
+            - Timeout: \`${process.env.TIMEOUT}\`
+            - Command format: \`/promote target=dev bundle=path/to/bundle resource=rtm_streaming timeout=600\`
+            `;
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number,
+              body,
+            });
+
+  resolve:
+    name: Resolve bundle and promote target
+    needs: evaluate
+    if: needs.evaluate.outputs.should_run == 'true'
+    runs-on: self-hosted
+    outputs:
+      bundle: ${{ steps.resolve.outputs.bundle }}
+      resource: ${{ steps.resolve.outputs.resource }}
+      job_id: ${{ steps.resolve.outputs.job_id }}
+      signal_dir: ${{ steps.resolve.outputs.signal_dir }}
+      target: ${{ steps.resolve.outputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: databricks/setup-cli@main
+
+      - id: resolve
+        env:
+          TARGET: ${{ needs.evaluate.outputs.target }}
+          BUNDLE_OVERRIDE: ${{ needs.evaluate.outputs.bundle_override }}
+          RESOURCE_OVERRIDE: ${{ needs.evaluate.outputs.resource_override }}
+          JOB_ID_OVERRIDE: ${{ needs.evaluate.outputs.job_id_override }}
+          SIGNAL_DIR_OVERRIDE: ${{ needs.evaluate.outputs.signal_dir_override }}
+          MERGE_COMMIT_SHA: ${{ needs.evaluate.outputs.merge_commit_sha }}
+        run: |
+          python .github/scripts/resolve_bundle_context.py
+
+  promote:
+    name: Promote GREEN using resolved context
+    needs:
+      - evaluate
+      - resolve
+    if: needs.evaluate.outputs.should_run == 'true' && needs.resolve.result == 'success'
+    uses: ./.github/workflows/promote.yml
+    with:
+      job_id: ${{ needs.resolve.outputs.job_id }}
+      signal_dir: ${{ needs.resolve.outputs.signal_dir }}
+      timeout: ${{ fromJSON(needs.evaluate.outputs.timeout) }}
+    secrets: inherit
+
+  finalize:
+    name: Finalize /promote comment
+    needs:
+      - evaluate
+      - resolve
+      - promote
+    if: always() && needs.evaluate.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update command comment with result
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ needs.evaluate.outputs.pr_number }}
+          RESOLVE_RESULT: ${{ needs.resolve.result }}
+          PROMOTE_RESULT: ${{ needs.promote.result }}
+          TARGET: ${{ needs.resolve.outputs.target || needs.evaluate.outputs.target }}
+          BUNDLE: ${{ needs.resolve.outputs.bundle || needs.evaluate.outputs.bundle_override || 'unresolved' }}
+          RESOURCE: ${{ needs.resolve.outputs.resource || needs.evaluate.outputs.resource_override || 'unresolved' }}
+          JOB_ID: ${{ needs.resolve.outputs.job_id }}
+          SIGNAL_DIR: ${{ needs.resolve.outputs.signal_dir }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
+        with:
+          script: |
+            const marker = `<!-- promote-command:${process.env.RUN_ID} -->`;
+            const issue_number = Number(process.env.PR_NUMBER);
+            const resolveResult = process.env.RESOLVE_RESULT;
+            const promoteResult = process.env.PROMOTE_RESULT;
+
+            let statusLine;
+            if (resolveResult !== "success") {
+              statusLine = `Could not resolve bundle/job for promote (status: \`${resolveResult}\`).`;
+            } else if (promoteResult === "success") {
+              statusLine = "Promote completed successfully.";
+            } else {
+              statusLine = `Promote completed with status: \`${promoteResult}\`.`;
+            }
+
+            const body = `${marker}
+            ${statusLine}
+            - Actions run: [#${process.env.RUN_ID}](${process.env.RUN_URL})
+            - Resolve status: \`${resolveResult}\`
+            - Promote status: \`${promoteResult}\`
+            - Target: \`${process.env.TARGET}\`
+            - Bundle: \`${process.env.BUNDLE}\`
+            - Resource: \`${process.env.RESOURCE}\`
+            - Job ID: \`${process.env.JOB_ID || "unresolved"}\`
+            - Signal Dir: \`${process.env.SIGNAL_DIR || "unresolved"}\`
+            `;
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number,
+              per_page: 100,
+            });
+
+            const existing = comments.find(
+              (comment) => comment.user?.type === "Bot" && comment.body?.includes(marker),
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+              return;
+            }
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number,
+              body,
+            });

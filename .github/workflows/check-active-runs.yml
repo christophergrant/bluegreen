@@ -1,0 +1,58 @@
+name: Check Active Runs
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Databricks job ID"
+        required: true
+        type: string
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+
+jobs:
+  check:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install deps
+        run: uv sync --extra cli
+
+      - name: Check active run count
+        run: |
+          uv run python - <<'PY'
+          from databricks.sdk import WorkspaceClient
+
+          job_id = int("${{ inputs.job_id }}")
+          runs = list(WorkspaceClient().jobs.list_runs(job_id=job_id, active_only=True))
+          ids = sorted(r.run_id for r in runs)
+          n = len(ids)
+          print(f"job_id={job_id} active_runs={n} run_ids={ids}")
+
+          status = "none"
+          if n == 1:
+              status = "blue_only"
+          elif n >= 2:
+              status = "blue_and_green"
+
+          with open("${{ github.env }}", "a") as f:
+              f.write(f"ACTIVE_RUN_COUNT={n}\n")
+              f.write(f"ACTIVE_RUN_STATUS={status}\n")
+              f.write(f"ACTIVE_RUN_IDS={','.join(str(x) for x in ids)}\n")
+          PY
+
+      - name: Summary
+        run: |
+          echo "## Active Runs" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Job ID: ${{ inputs.job_id }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Active count: ${ACTIVE_RUN_COUNT}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Status: ${ACTIVE_RUN_STATUS}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Run IDs: ${ACTIVE_RUN_IDS}" >> "$GITHUB_STEP_SUMMARY"

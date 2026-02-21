@@ -11,6 +11,7 @@ from bluegreen import StreamOperator, StructuredStream
 def build_stream(spark: SparkSession) -> StructuredStream:
     checkpoint_base = spark.conf.get("checkpoint_base")
     output_base = spark.conf.get("output_base")
+    stream_name = spark.conf.get("stream_name", "stream_main")
     rows_per_batch = spark.conf.get("stream_rows_per_batch", "1200")
     num_partitions = spark.conf.get("stream_num_partitions", "4")
 
@@ -34,10 +35,10 @@ def build_stream(spark: SparkSession) -> StructuredStream:
     )
 
     return StructuredStream(
-        name="stream_main",
+        name=stream_name,
         stream=df,
-        checkpoint_location=f"{checkpoint_base}/stream_main",
-        output=f"{output_base}.stream_main",
+        checkpoint_location=f"{checkpoint_base}/{stream_name}",
+        output=f"{output_base}.{stream_name}",
     )
 
 

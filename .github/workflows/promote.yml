@@ -17,6 +17,22 @@ on:
         required: false
         type: number
         default: 300
+  workflow_call:
+    inputs:
+      job_id:
+        description: "Databricks job ID (auto-detects GREEN run)"
+        required: true
+        type: string
+      signal_dir:
+        description: "Signal directory path in Volumes"
+        required: false
+        type: string
+        default: "/Volumes/cgrant/occ/checkpoints/signals/rtm"
+      timeout:
+        description: "Timeout in seconds for cutover to complete"
+        required: false
+        type: number
+        default: 300
 
 env:
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}

@@ -1,0 +1,52 @@
+name: Auto Rollout After Deploy
+
+on:
+  workflow_run:
+    workflows: ["Deploy"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+
+jobs:
+  resolve:
+    name: Resolve bundle context from deployed commit
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+    runs-on: self-hosted
+    outputs:
+      bundle: ${{ steps.resolve.outputs.bundle }}
+      resource: ${{ steps.resolve.outputs.resource }}
+      job_id: ${{ steps.resolve.outputs.job_id }}
+      signal_dir: ${{ steps.resolve.outputs.signal_dir }}
+      target: ${{ steps.resolve.outputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - uses: databricks/setup-cli@main
+
+      - id: resolve
+        env:
+          TARGET: dev
+          MERGE_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
+          ALLOW_SINGLE_BUNDLE_FALLBACK: "false"
+        run: |
+          python .github/scripts/resolve_bundle_context.py
+
+  rollout:
+    name: Start GREEN and promote automatically
+    needs: resolve
+    if: needs.resolve.result == 'success'
+    uses: ./.github/workflows/green-rollout.yml
+    with:
+      job_id: ${{ needs.resolve.outputs.job_id }}
+      signal_dir: ${{ needs.resolve.outputs.signal_dir }}
+      observe_seconds: 120
+      timeout: 600
+    secrets: inherit
