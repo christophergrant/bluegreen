@@ -74,6 +74,16 @@ def parse_job_keys(yaml_text: str) -> list[str]:
     return keys
 
 
+def to_markdown_commands(commands: list[str]) -> str:
+    return "\n".join(f"- `{cmd}`" for cmd in commands)
+
+
+def write_multiline_output(fh, key: str, value: str) -> None:
+    fh.write(f"{key}<<EOF\n")
+    fh.write(value.rstrip("\n") + "\n")
+    fh.write("EOF\n")
+
+
 def main() -> None:
     repo = Path.cwd().resolve()
     base_ref = os.environ.get("BASE_REF", "main").strip() or "main"
@@ -85,8 +95,12 @@ def main() -> None:
         )
         has_local_ref = run_ok(["git", "show-ref", "--verify", f"refs/heads/{base_ref}"], cwd=repo)
         if not (has_remote_ref or has_local_ref):
+            msg = (
+                f"Could not fetch origin/{base_ref} and no local ref exists "
+                f"for base branch '{base_ref}'."
+            )
             raise SystemExit(
-                f"Could not fetch origin/{base_ref} and no local ref exists for base branch '{base_ref}'."
+                msg
             )
     changed_raw = run(["git", "diff", "--name-only", f"origin/{base_ref}...HEAD"], cwd=repo)
     changed_files = [line.strip() for line in changed_raw.splitlines() if line.strip()]
@@ -126,6 +140,7 @@ def main() -> None:
     dedup_resources = sorted(set(resources))
 
     if selected_bundle is None:
+        resolution_status = "ambiguous_bundle"
         bundle_arg = " bundle=<bundle_path>"
         bundle_hint = f"Ambiguous bundle. Options: {', '.join(rel_bundles)}"
     elif selected_bundle == ".":
@@ -135,32 +150,44 @@ def main() -> None:
         bundle_arg = f" bundle={selected_bundle}"
         bundle_hint = selected_bundle
 
+    rollout_cmds: list[str]
+    promote_cmds: list[str]
+
     if len(dedup_resources) == 1:
+        resolution_status = "resolved"
         resource_arg = f" resource={dedup_resources[0]}"
         resource_hint = dedup_resources[0]
+        rollout_cmds = [f"/rollout target=dev{bundle_arg}{resource_arg}"]
+        promote_cmds = [f"/promote target=dev{bundle_arg}{resource_arg}"]
     elif len(dedup_resources) > 1:
-        resource_arg = " resource=<" + "|".join(dedup_resources) + ">"
+        resolution_status = "ambiguous_resource"
         resource_hint = ",".join(dedup_resources)
+        rollout_cmds = [f"/rollout target=dev{bundle_arg} resource={r}" for r in dedup_resources]
+        promote_cmds = [f"/promote target=dev{bundle_arg} resource={r}" for r in dedup_resources]
     else:
-        resource_arg = " resource=<job_resource>"
+        resolution_status = "resource_unknown"
         resource_hint = "unknown"
+        rollout_cmds = [f"/rollout target=dev{bundle_arg} resource=<job_resource>"]
+        promote_cmds = [f"/promote target=dev{bundle_arg} resource=<job_resource>"]
 
-    rollout_cmd = f"/rollout target=dev{bundle_arg}{resource_arg}"
-    promote_cmd = f"/promote target=dev{bundle_arg}{resource_arg}"
+    if selected_bundle is None:
+        resolution_status = "ambiguous_bundle"
+
+    rollout_cmd = rollout_cmds[0]
+    promote_cmd = promote_cmds[0]
 
     output_path = os.environ.get("GITHUB_OUTPUT")
     if not output_path:
         raise SystemExit("GITHUB_OUTPUT is not set")
 
     with open(output_path, "a", encoding="utf-8") as fh:
+        fh.write(f"resolution_status={resolution_status}\n")
         fh.write(f"bundle_hint={bundle_hint}\n")
         fh.write(f"resource_hint={resource_hint}\n")
-        fh.write("rollout_cmd<<EOF\n")
-        fh.write(rollout_cmd + "\n")
-        fh.write("EOF\n")
-        fh.write("promote_cmd<<EOF\n")
-        fh.write(promote_cmd + "\n")
-        fh.write("EOF\n")
+        write_multiline_output(fh, "rollout_cmd", rollout_cmd)
+        write_multiline_output(fh, "promote_cmd", promote_cmd)
+        write_multiline_output(fh, "rollout_commands_md", to_markdown_commands(rollout_cmds))
+        write_multiline_output(fh, "promote_commands_md", to_markdown_commands(promote_cmds))
 
 
 if __name__ == "__main__":

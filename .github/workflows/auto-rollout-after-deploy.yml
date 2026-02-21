@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
   issues: write
-  pull-requests: read
+  pull-requests: write
 
 env:
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
@@ -84,6 +84,10 @@ jobs:
       - rollout
     if: always() && needs.find-pr.outputs.pr_number != ''
     runs-on: self-hosted
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     steps:
       - name: Upsert PR auto-rollout comment
         uses: actions/github-script@v7
@@ -121,7 +125,7 @@ jobs:
             if (resolveResult !== "success") {
               statusLine = `Auto rollout context resolution failed (status: \`${resolveResult}\`).`;
             } else if (resolutionStatus === "ambiguous_resource") {
-              statusLine = "Auto rollout skipped: merged changes map to a bundle with multiple job resources and no single resource could be inferred.";
+              statusLine = "Action required: auto rollout was skipped because this bundle has multiple job resources and no single resource could be inferred.";
               const bundleArg = bundle !== "." ? ` bundle=${bundle}` : "";
               if (resources.length > 0) {
                 const rolloutCmds = resources
@@ -130,9 +134,9 @@ jobs:
                 const promoteCmds = resources
                   .map((r) => `- \`/promote target=dev${bundleArg} resource=${r}\``)
                   .join("\n");
-                guidance = `\n### Manual deploy commands\n${rolloutCmds}\n\n### Manual promote commands\n${promoteCmds}\n`;
+                guidance = `\n### What to run now\nPick one resource and run:\n${rolloutCmds}\n\nAfter GREEN is healthy, run:\n${promoteCmds}\n`;
               } else {
-                guidance = "\n### Manual deploy command\n- `/rollout target=dev bundle=<bundle_path> resource=<job_resource>`\n";
+                guidance = "\n### What to run now\n- `/rollout target=dev bundle=<bundle_path> resource=<job_resource>`\n";
               }
             } else if (rolloutResult === "success") {
               statusLine = "Auto green rollout completed successfully.";

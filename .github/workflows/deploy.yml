@@ -92,8 +92,11 @@ jobs:
           VALIDATE_RESULT: ${{ needs.validate.result }}
           DEPLOY_DEV_RESULT: ${{ needs['deploy-dev'].result }}
           DEPLOY_PROD_RESULT: ${{ needs['deploy-prod'].result }}
+          RESOLUTION_STATUS: ${{ steps.suggest.outputs.resolution_status }}
           ROLLOUT_CMD: ${{ steps.suggest.outputs.rollout_cmd }}
           PROMOTE_CMD: ${{ steps.suggest.outputs.promote_cmd }}
+          ROLLOUT_COMMANDS_MD: ${{ steps.suggest.outputs.rollout_commands_md }}
+          PROMOTE_COMMANDS_MD: ${{ steps.suggest.outputs.promote_commands_md }}
           BUNDLE_HINT: ${{ steps.suggest.outputs.bundle_hint }}
           RESOURCE_HINT: ${{ steps.suggest.outputs.resource_hint }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -102,6 +105,11 @@ jobs:
           script: |
             const marker = "<!-- deploy-status-comment -->";
             const issue_number = context.payload.pull_request.number;
+            const resolutionStatus = process.env.RESOLUTION_STATUS || "unknown";
+            const resourceHint = process.env.RESOURCE_HINT || "unknown";
+            const rolloutCommands = process.env.ROLLOUT_COMMANDS_MD || `- \`${process.env.ROLLOUT_CMD}\``;
+            const promoteCommands = process.env.PROMOTE_COMMANDS_MD || `- \`${process.env.PROMOTE_CMD}\``;
+
             const resultIcon = (result) => {
               switch (result) {
                 case "success":
@@ -117,18 +125,37 @@ jobs:
               }
             };
 
+            let nextStepHeader = "### Next step after merge";
+            let nextStepLine = "Run `/rollout` to start GREEN, then `/promote` when ready to cut over.";
+            if (resolutionStatus === "ambiguous_resource") {
+              nextStepHeader = "### Action required after merge";
+              nextStepLine = `Auto rollout inference is ambiguous for resources \`${resourceHint}\`. Automatic green rollout will be skipped until you choose one resource.`;
+            } else if (resolutionStatus === "ambiguous_bundle") {
+              nextStepHeader = "### Action required after merge";
+              nextStepLine = "Bundle inference is ambiguous. Automatic green rollout will be skipped until you choose a bundle and resource.";
+            } else if (resolutionStatus === "resource_unknown") {
+              nextStepHeader = "### Action required after merge";
+              nextStepLine = "No job resource could be inferred. Automatic green rollout will be skipped until you provide `resource=<job_resource>`.";
+            }
+
             const body = `${marker}
             ### Deploy workflow completed
             - Run: [#${process.env.RUN_ID}](${process.env.RUN_URL})
             - Validate bundle: \`${resultIcon(process.env.VALIDATE_RESULT)}\`
             - Deploy to dev: \`${resultIcon(process.env.DEPLOY_DEV_RESULT)}\`
             - Deploy to prod: \`${resultIcon(process.env.DEPLOY_PROD_RESULT)}\`
-
-            ### Post-merge Commands
+            - Inference status: \`${resolutionStatus}\`
             - Bundle hint: \`${process.env.BUNDLE_HINT || "unknown"}\`
-            - Resource hint: \`${process.env.RESOURCE_HINT || "unknown"}\`
-            - Full automation (start GREEN, observe, promote): \`${process.env.ROLLOUT_CMD}\`
-            - Cutover only (promote active GREEN): \`${process.env.PROMOTE_CMD}\`
+            - Resource hint: \`${resourceHint}\`
+
+            ${nextStepHeader}
+            ${nextStepLine}
+
+            #### `/rollout` options
+            ${rolloutCommands}
+
+            #### `/promote` options
+            ${promoteCommands}
             `;
 
             const { data: comments } = await github.rest.issues.listComments({
