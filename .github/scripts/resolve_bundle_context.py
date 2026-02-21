@@ -7,6 +7,8 @@ Reads inputs from environment variables and writes resolved outputs to GITHUB_OU
   - resource
   - job_id
   - signal_dir
+  - resolution_status
+  - available_resources
 """
 
 from __future__ import annotations
@@ -96,6 +98,30 @@ def is_under(file_path: str, bundle_rel: str) -> bool:
     return file_path == bundle_rel or file_path.startswith(bundle_rel + "/")
 
 
+def write_outputs(
+    *,
+    bundle: str,
+    target: str,
+    resource: str,
+    job_id: str,
+    signal_dir: str,
+    resolution_status: str,
+    available_resources: str,
+) -> None:
+    github_output = os.environ.get("GITHUB_OUTPUT")
+    if not github_output:
+        raise SystemExit("GITHUB_OUTPUT is not set")
+
+    with open(github_output, "a", encoding="utf-8") as fh:
+        fh.write(f"bundle={bundle}\n")
+        fh.write(f"target={target}\n")
+        fh.write(f"resource={resource}\n")
+        fh.write(f"job_id={job_id}\n")
+        fh.write(f"signal_dir={signal_dir}\n")
+        fh.write(f"resolution_status={resolution_status}\n")
+        fh.write(f"available_resources={available_resources}\n")
+
+
 def main() -> None:
     repo_root = Path.cwd().resolve()
 
@@ -107,6 +133,9 @@ def main() -> None:
     merge_sha = os.environ.get("MERGE_COMMIT_SHA", "").strip()
     allow_single_bundle_fallback = parse_bool(
         os.environ.get("ALLOW_SINGLE_BUNDLE_FALLBACK"), default=True
+    )
+    allow_multi_resource_skip = parse_bool(
+        os.environ.get("ALLOW_MULTI_RESOURCE_SKIP"), default=False
     )
 
     bundle_roots: list[Path] = []
@@ -181,22 +210,39 @@ def main() -> None:
         raise SystemExit(
             f"No jobs found in bundle summary for bundle '{selected_bundle}' target '{target}'."
         )
+    available_resource_keys = sorted(jobs.keys())
 
     if resource_override:
         if resource_override not in jobs:
             raise SystemExit(
                 "Requested resource not found in bundle summary: "
-                f"'{resource_override}'. Available: {', '.join(sorted(jobs.keys()))}."
+                f"'{resource_override}'. Available: {', '.join(available_resource_keys)}."
             )
         selected_resource = resource_override
     elif len(jobs) == 1:
         selected_resource = next(iter(jobs))
     elif job_id_override:
         selected_resource = ""
+    elif allow_multi_resource_skip:
+        available = ",".join(available_resource_keys)
+        print(
+            "Bundle has multiple job resources and no explicit selection; "
+            "marking resolution as ambiguous for caller to handle."
+        )
+        write_outputs(
+            bundle=selected_bundle,
+            target=target,
+            resource="",
+            job_id="",
+            signal_dir="",
+            resolution_status="ambiguous_resource",
+            available_resources=available,
+        )
+        return
     else:
         raise SystemExit(
             "Bundle has multiple job resources; pass resource=<job_key> or job_id=<id>. "
-            f"Available: {', '.join(sorted(jobs.keys()))}."
+            f"Available: {', '.join(available_resource_keys)}."
         )
 
     if job_id_override:
@@ -232,16 +278,15 @@ def main() -> None:
     )
     print(f"Resolved signal_directory={signal_dir}")
 
-    github_output = os.environ.get("GITHUB_OUTPUT")
-    if not github_output:
-        raise SystemExit("GITHUB_OUTPUT is not set")
-
-    with open(github_output, "a", encoding="utf-8") as fh:
-        fh.write(f"bundle={selected_bundle}\n")
-        fh.write(f"target={target}\n")
-        fh.write(f"resource={selected_resource}\n")
-        fh.write(f"job_id={job_id}\n")
-        fh.write(f"signal_dir={signal_dir}\n")
+    write_outputs(
+        bundle=selected_bundle,
+        target=target,
+        resource=selected_resource,
+        job_id=job_id,
+        signal_dir=signal_dir,
+        resolution_status="resolved",
+        available_resources=",".join(available_resource_keys),
+    )
 
 
 if __name__ == "__main__":
