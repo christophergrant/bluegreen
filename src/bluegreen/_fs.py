@@ -134,11 +134,53 @@ class FileIO:
     def _sdk_file_exists(self, path: str) -> bool:
         if not self._ws:
             return False
-        try:
-            self._ws.files.get_status(path)
-            return True
-        except Exception:
+        files = getattr(self._ws, "files", None)
+        if files is None:
             return False
+
+        def _callable_method(name: str):
+            if name not in dir(files):
+                return None
+            method = getattr(files, name, None)
+            return method if callable(method) else None
+
+        # Databricks SDK exposes different metadata calls across versions.
+        # Try file metadata first, then directory metadata.
+        get_metadata = _callable_method("get_metadata")
+        if get_metadata:
+            try:
+                get_metadata(path)
+                return True
+            except Exception:
+                pass
+
+        get_directory_metadata = _callable_method("get_directory_metadata")
+        if get_directory_metadata:
+            try:
+                get_directory_metadata(path)
+                return True
+            except Exception:
+                pass
+
+        # Backward compatibility with older SDKs.
+        get_status = _callable_method("get_status")
+        if get_status:
+            try:
+                get_status(path)
+                return True
+            except Exception:
+                pass
+
+        # Final fallback for environments where metadata methods are unavailable:
+        # list parent directory and check for the target name.
+        parent, _, leaf = path.rstrip("/").rpartition("/")
+        if parent and leaf:
+            try:
+                names = [f.name.rstrip("/") for f in files.list_directory_contents(parent)]
+                return leaf in names
+            except Exception:
+                pass
+        return False
 
     def _sdk_read(self, path: str) -> str:
         if not self._ws:

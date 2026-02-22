@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
   issues: write
-  pull-requests: read
+  pull-requests: write
 
 env:
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}

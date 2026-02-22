@@ -12,6 +12,7 @@ import os
 import sys
 from argparse import Namespace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -113,6 +114,37 @@ class TestFileIO:
 
     def test_file_exists_remote_no_ws(self):
         assert not _file_exists("/Volumes/cat/sch/vol/data", ws=None)
+
+    def test_file_exists_remote_uses_file_metadata(self):
+        ws = MagicMock()
+        ws.files.get_metadata.return_value = object()
+        assert _file_exists("/Volumes/cat/sch/vol/data/promote_ack_123", ws=ws)
+        ws.files.get_metadata.assert_called_once_with("/Volumes/cat/sch/vol/data/promote_ack_123")
+
+    def test_file_exists_remote_uses_directory_metadata(self):
+        ws = MagicMock()
+        ws.files.get_metadata.side_effect = Exception("not found")
+        ws.files.get_directory_metadata.return_value = None
+        assert _file_exists("/Volumes/cat/sch/vol/data", ws=ws)
+        ws.files.get_directory_metadata.assert_called_once_with("/Volumes/cat/sch/vol/data")
+
+    def test_file_exists_remote_uses_parent_listing_fallback(self):
+        ws = MagicMock()
+        ws.files.get_metadata.side_effect = AttributeError("unsupported")
+        ws.files.get_directory_metadata.side_effect = AttributeError("unsupported")
+        ws.files.list_directory_contents.return_value = [
+            SimpleNamespace(name="promote_ack_123"),
+            SimpleNamespace(name="other_file"),
+        ]
+        assert _file_exists("/Volumes/cat/sch/vol/data/promote_ack_123", ws=ws)
+        ws.files.list_directory_contents.assert_called_once_with("/Volumes/cat/sch/vol/data")
+
+    def test_file_exists_remote_returns_false_when_missing(self):
+        ws = MagicMock()
+        ws.files.get_metadata.side_effect = Exception("not found")
+        ws.files.get_directory_metadata.side_effect = Exception("not found")
+        ws.files.list_directory_contents.return_value = [SimpleNamespace(name="other_file")]
+        assert not _file_exists("/Volumes/cat/sch/vol/data/missing_file", ws=ws)
 
 
 # ===========================================================================
