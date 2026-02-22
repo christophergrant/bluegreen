@@ -7,6 +7,11 @@ on:
         description: "Databricks job ID (auto-detects GREEN run)"
         required: true
         type: string
+      green_run_id:
+        description: "Optional GREEN run ID override (recommended when multiple runs may overlap)"
+        required: false
+        type: string
+        default: ""
       signal_dir:
         description: "Signal directory path in Volumes"
         required: true
@@ -23,6 +28,11 @@ on:
         description: "Databricks job ID (auto-detects GREEN run)"
         required: true
         type: string
+      green_run_id:
+        description: "Optional GREEN run ID override"
+        required: false
+        type: string
+        default: ""
       signal_dir:
         description: "Signal directory path in Volumes"
         required: false
@@ -35,11 +45,17 @@ on:
         default: 300
     outputs:
       green_run_id:
-        description: "Detected GREEN run ID used for cutover wait"
+        description: "GREEN run ID used for cutover wait"
         value: ${{ jobs.promote.outputs.green_run_id }}
-      cutover_summary:
-        description: "JSON summary emitted by bluegreen wait"
-        value: ${{ jobs.promote.outputs.cutover_summary }}
+      wait_error_code:
+        description: "BG-C error code emitted by bluegreen wait, if any"
+        value: ${{ jobs.promote.outputs.wait_error_code }}
+      wait_error_message:
+        description: "Primary error message emitted by bluegreen wait, if any"
+        value: ${{ jobs.promote.outputs.wait_error_message }}
+      active_runs_on_failure:
+        description: "Comma-separated active run IDs captured when wait failed"
+        value: ${{ jobs.promote.outputs.active_runs_on_failure }}
 
 env:
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
@@ -50,8 +66,10 @@ jobs:
     name: Promote GREEN → BLUE
     runs-on: self-hosted
     outputs:
-      green_run_id: ${{ steps.discover_green.outputs.green_run_id }}
-      cutover_summary: ${{ steps.wait_cutover.outputs.cutover_summary }}
+      green_run_id: ${{ steps.promote_green.outputs.green_run_id }}
+      wait_error_code: ${{ steps.wait_cutover.outputs.wait_error_code }}
+      wait_error_message: ${{ steps.wait_cutover.outputs.wait_error_message }}
+      active_runs_on_failure: ${{ steps.active_runs_failure.outputs.active_runs_on_failure }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,33 +82,84 @@ jobs:
         run: uv sync --extra cli
 
       - name: Promote GREEN
+        id: promote_green
         run: |
-          uv run bluegreen promote \
-            --signal-dir "${{ inputs.signal_dir }}" \
-            --job-id "${{ inputs.job_id }}"
+          set -euo pipefail
+          selected_run_id="${{ inputs.green_run_id }}"
+          if [ -n "$selected_run_id" ]; then
+            echo "Using explicit GREEN run ID: $selected_run_id"
+            uv run bluegreen promote \
+              --signal-dir "${{ inputs.signal_dir }}" \
+              --run-id "$selected_run_id" 2>&1 | tee promote.log
+            promote_exit=${PIPESTATUS[0]}
+          else
+            uv run bluegreen promote \
+              --signal-dir "${{ inputs.signal_dir }}" \
+              --job-id "${{ inputs.job_id }}" 2>&1 | tee promote.log
+            promote_exit=${PIPESTATUS[0]}
+            selected_run_id="$(sed -n 's/^Auto-detected GREEN run_id: //p' promote.log | tail -n1)"
+            if [ -z "$selected_run_id" ]; then
+              echo "Could not parse auto-detected GREEN run ID from promote output." >&2
+              exit 1
+            fi
+          fi
 
-      - name: Detect GREEN run ID
-        id: discover_green
-        run: |
-          GREEN_RUN_ID=$(uv run python -c "
-          from databricks.sdk import WorkspaceClient
-          runs = list(WorkspaceClient().jobs.list_runs(
-              job_id=int('${{ inputs.job_id }}'),
-              active_only=True
-          ))
-          print(max(r.run_id for r in runs))
-          ")
-          echo "GREEN_RUN_ID=$GREEN_RUN_ID" >> "$GITHUB_ENV"
-          echo "green_run_id=$GREEN_RUN_ID" >> "$GITHUB_OUTPUT"
+          if [ "$promote_exit" -ne 0 ]; then
+            exit "$promote_exit"
+          fi
+
+          echo "GREEN_RUN_ID=$selected_run_id" >> "$GITHUB_ENV"
+          echo "green_run_id=$selected_run_id" >> "$GITHUB_OUTPUT"
 
       - name: Wait for cutover
         id: wait_cutover
+        continue-on-error: true
         run: |
+          set +e
           uv run bluegreen wait \
             --signal-dir "${{ inputs.signal_dir }}" \
-            --run-id "${{ steps.discover_green.outputs.green_run_id }}" \
+            --run-id "${{ steps.promote_green.outputs.green_run_id }}" \
             --job-id "${{ inputs.job_id }}" \
-            --timeout ${{ inputs.timeout }}
+            --timeout ${{ inputs.timeout }} 2>&1 | tee wait.log
+          wait_exit=${PIPESTATUS[0]}
+          set -e
+
+          wait_error_code="$(grep -Eo 'BG-C[0-9]{3}' wait.log | head -n1 || true)"
+          wait_error_message="$(
+            grep -E 'Timed out after|Expected 2 active runs|Found [0-9]+ active runs' wait.log \
+              | head -n1 || true
+          )"
+
+          echo "wait_exit_code=$wait_exit" >> "$GITHUB_OUTPUT"
+          echo "wait_error_code=$wait_error_code" >> "$GITHUB_OUTPUT"
+          echo "wait_error_message=$wait_error_message" >> "$GITHUB_OUTPUT"
+
+          if [ "$wait_exit" -ne 0 ]; then
+            echo "::warning::Cutover wait failed (code=${wait_error_code:-unknown})"
+          fi
+
+      - name: Capture active runs on wait failure
+        id: active_runs_failure
+        if: steps.wait_cutover.outputs.wait_exit_code != '0'
+        run: |
+          uv run python - <<'PY'
+          import os
+          from databricks.sdk import WorkspaceClient
+
+          job_id = int("${{ inputs.job_id }}")
+          runs = list(WorkspaceClient().jobs.list_runs(job_id=job_id, active_only=True))
+          ids = sorted(r.run_id for r in runs)
+          csv_ids = ",".join(str(x) for x in ids)
+          print(f"Active runs at wait failure: {ids}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"active_runs_on_failure={csv_ids}\n")
+          PY
+
+      - name: Fail job when cutover wait fails
+        if: steps.wait_cutover.outputs.wait_exit_code != '0'
+        run: |
+          echo "::error::bluegreen wait failed (code=${{ steps.wait_cutover.outputs.wait_error_code || 'unknown' }})"
+          exit 1
 
       - name: Cleanup signals
         if: success()
@@ -105,5 +174,9 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Job ID:** ${{ inputs.job_id }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Signal Dir:** ${{ inputs.signal_dir }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Provided GREEN Run Override:** ${{ inputs.green_run_id || 'none' }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **GREEN Run:** ${GREEN_RUN_ID:-unknown}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Wait Error Code:** ${{ steps.wait_cutover.outputs.wait_error_code || 'none' }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Wait Error Message:** ${{ steps.wait_cutover.outputs.wait_error_message || 'none' }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Active Runs on Failure:** ${{ steps.active_runs_failure.outputs.active_runs_on_failure || 'n/a' }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Status:** ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

@@ -25,6 +25,7 @@ jobs:
       bundle_override: ${{ steps.eval.outputs.bundle_override }}
       resource_override: ${{ steps.eval.outputs.resource_override }}
       job_id_override: ${{ steps.eval.outputs.job_id_override }}
+      run_id_override: ${{ steps.eval.outputs.run_id_override }}
       signal_dir_override: ${{ steps.eval.outputs.signal_dir_override }}
       reason: ${{ steps.eval.outputs.reason }}
       pr_number: ${{ steps.eval.outputs.pr_number }}
@@ -43,11 +44,12 @@ jobs:
             let bundleOverride = "";
             let resourceOverride = "";
             let jobIdOverride = "";
+            let runIdOverride = "";
             let signalDirOverride = "";
             let shouldRun = true;
             let reason = "accepted";
 
-            const numericKeys = new Set(["timeout", "job_id"]);
+            const numericKeys = new Set(["timeout", "job_id", "run_id"]);
             const stringKeys = new Set(["target", "bundle", "bundle_path", "resource", "signal_dir"]);
 
             for (const token of tokens) {
@@ -76,6 +78,8 @@ jobs:
                   timeout = parsed;
                 } else if (key === "job_id") {
                   jobIdOverride = String(parsed);
+                } else if (key === "run_id") {
+                  runIdOverride = String(parsed);
                 }
                 continue;
               }
@@ -123,6 +127,7 @@ jobs:
             core.setOutput("bundle_override", bundleOverride);
             core.setOutput("resource_override", resourceOverride);
             core.setOutput("job_id_override", jobIdOverride);
+            core.setOutput("run_id_override", runIdOverride);
             core.setOutput("signal_dir_override", signalDirOverride);
             core.setOutput("reason", reason);
             core.setOutput("pr_number", String(issueNumber));
@@ -137,6 +142,7 @@ jobs:
           BUNDLE_OVERRIDE: ${{ steps.eval.outputs.bundle_override }}
           RESOURCE_OVERRIDE: ${{ steps.eval.outputs.resource_override }}
           JOB_ID_OVERRIDE: ${{ steps.eval.outputs.job_id_override }}
+          RUN_ID_OVERRIDE: ${{ steps.eval.outputs.run_id_override }}
           SIGNAL_DIR_OVERRIDE: ${{ steps.eval.outputs.signal_dir_override }}
           REASON: ${{ steps.eval.outputs.reason }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -157,9 +163,10 @@ jobs:
             - Bundle override: \`${process.env.BUNDLE_OVERRIDE || "auto"}\`
             - Resource override: \`${process.env.RESOURCE_OVERRIDE || "auto"}\`
             - Job ID override: \`${process.env.JOB_ID_OVERRIDE || "none"}\`
+            - Run ID override: \`${process.env.RUN_ID_OVERRIDE || "none"}\`
             - Signal Dir override: \`${process.env.SIGNAL_DIR_OVERRIDE || "none"}\`
             - Timeout: \`${process.env.TIMEOUT}\`
-            - Command format: \`/promote target=dev bundle=path/to/bundle resource=rtm_streaming timeout=600\`
+            - Command format: \`/promote target=dev bundle=path/to/bundle resource=rtm_streaming run_id=123 timeout=600\`
             `;
 
             await github.rest.issues.createComment({
@@ -208,6 +215,7 @@ jobs:
     uses: ./.github/workflows/promote.yml
     with:
       job_id: ${{ needs.resolve.outputs.job_id }}
+      green_run_id: ${{ needs.evaluate.outputs.run_id_override }}
       signal_dir: ${{ needs.resolve.outputs.signal_dir }}
       timeout: ${{ fromJSON(needs.evaluate.outputs.timeout) }}
     secrets: inherit
@@ -233,8 +241,11 @@ jobs:
           JOB_ID: ${{ needs.resolve.outputs.job_id }}
           SIGNAL_DIR: ${{ needs.resolve.outputs.signal_dir }}
           DEPLOY_MODE: ${{ needs.resolve.outputs.deploy_mode || 'unknown' }}
+          RUN_ID_OVERRIDE: ${{ needs.evaluate.outputs.run_id_override || '' }}
           PROMOTE_GREEN_RUN_ID: ${{ needs.promote.outputs.green_run_id }}
-          PROMOTE_CUTOVER_SUMMARY: ${{ needs.promote.outputs.cutover_summary }}
+          PROMOTE_WAIT_ERROR_CODE: ${{ needs.promote.outputs.wait_error_code }}
+          PROMOTE_WAIT_ERROR_MESSAGE: ${{ needs.promote.outputs.wait_error_message }}
+          PROMOTE_ACTIVE_RUNS_ON_FAILURE: ${{ needs.promote.outputs.active_runs_on_failure }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}
         with:
@@ -244,22 +255,12 @@ jobs:
             const resolveResult = process.env.RESOLVE_RESULT;
             const promoteResult = process.env.PROMOTE_RESULT;
             const deployMode = process.env.DEPLOY_MODE || "unknown";
-            const cutoverSummaryRaw = process.env.PROMOTE_CUTOVER_SUMMARY || "";
-
-            let cutoverSummary = null;
-            if (cutoverSummaryRaw) {
-              try {
-                cutoverSummary = JSON.parse(cutoverSummaryRaw);
-              } catch {
-                cutoverSummary = null;
-              }
-            }
-            const greenRunId = process.env.PROMOTE_GREEN_RUN_ID || cutoverSummary?.green_run_id || "unknown";
-            const blueRunId = cutoverSummary?.blue_run_id || "unknown";
-            const elapsedSeconds = cutoverSummary?.elapsed_seconds ?? "unknown";
-            const blueStopVerification = promoteResult === "success" && blueRunId !== "unknown"
-              ? "confirmed"
-              : "unconfirmed";
+            const runIdOverride = process.env.RUN_ID_OVERRIDE || "";
+            const greenRunId = process.env.PROMOTE_GREEN_RUN_ID || runIdOverride || "unknown";
+            const waitErrorCode = process.env.PROMOTE_WAIT_ERROR_CODE || "";
+            const waitErrorMessage = process.env.PROMOTE_WAIT_ERROR_MESSAGE || "";
+            const activeRunsOnFailure = process.env.PROMOTE_ACTIVE_RUNS_ON_FAILURE || "";
+            const blueStopVerification = promoteResult === "success" ? "confirmed" : "unconfirmed";
 
             let statusLine;
             if (resolveResult !== "success") {
@@ -268,9 +269,23 @@ jobs:
               statusLine = "Ignored `/promote`: deploy mode is `hot-restart`; `/rollout` already performs the handoff.";
             } else if (promoteResult === "success") {
               statusLine = "Promote completed successfully. BLUE shutdown was polled and this rollout is now closed.";
+            } else if (waitErrorCode === "BG-C006") {
+              statusLine = "Promote failed: timed out waiting for `promote_ack`. GREEN did not acknowledge the promote signal.";
+            } else if (waitErrorCode === "BG-C003") {
+              statusLine = "Promote failed: active run topology is invalid for cutover (expected BLUE + GREEN only).";
             } else {
               statusLine = `Promote completed with status: \`${promoteResult}\`.`;
             }
+
+            const waitDetails = waitErrorCode
+              ? `- Wait error code: \`${waitErrorCode}\`\n- Wait error detail: \`${waitErrorMessage || "none"}\``
+              : "- Wait error code: `none`";
+            const activeRunsDetail = activeRunsOnFailure
+              ? `- Active runs on failure: \`${activeRunsOnFailure}\``
+              : "- Active runs on failure: `n/a`";
+            const runOverrideDetail = runIdOverride
+              ? `- GREEN Run override: \`${runIdOverride}\``
+              : "- GREEN Run override: `none`";
 
             const body = `${marker}
             ${statusLine}
@@ -284,9 +299,10 @@ jobs:
             - Signal Dir: \`${process.env.SIGNAL_DIR || "unresolved"}\`
             - Deploy Mode: \`${deployMode}\`
             - GREEN Run ID: \`${greenRunId}\`
-            - BLUE Run ID: \`${blueRunId}\`
             - BLUE stop verification: \`${blueStopVerification}\`
-            - Cutover elapsed seconds: \`${elapsedSeconds}\`
+            ${runOverrideDetail}
+            ${waitDetails}
+            ${activeRunsDetail}
             `;
 
             const { data: comments } = await github.rest.issues.listComments({

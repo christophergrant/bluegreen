@@ -77,19 +77,34 @@ jobs:
 
       - name: Verify BLUE is active
         id: precheck_blue
+        env:
+          DEPLOY_MODE: ${{ inputs.deploy_mode }}
         run: |
           uv run python - <<'PY'
           import os
           from databricks.sdk import WorkspaceClient
 
           job_id = int("${{ inputs.job_id }}")
+          deploy_mode = os.environ.get("DEPLOY_MODE", "blue-green").strip()
           runs = list(WorkspaceClient().jobs.list_runs(job_id=job_id, active_only=True))
           if len(runs) < 1:
               raise SystemExit(f"Expected at least one active run (BLUE), found {len(runs)}")
           ids = sorted(r.run_id for r in runs)
-          blue_run_id = ids[0]
+          if deploy_mode == "hot-restart":
+              # In hot-restart, select the newest active run as BLUE candidate.
+              # This reduces false waits when stale old runs are still active.
+              if len(ids) != 1:
+                  print(
+                      "::warning::Hot-restart precheck found "
+                      f"{len(ids)} active runs (expected 1). "
+                      "Selecting newest run ID as BLUE candidate."
+                  )
+              blue_run_id = ids[-1]
+          else:
+              blue_run_id = ids[0]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               f.write(f"blue_run_id={blue_run_id}\n")
+              f.write(f"active_run_ids={','.join(str(x) for x in ids)}\n")
           print(f"BLUE precheck: active run IDs={ids}")
           print(f"BLUE candidate run ID: {blue_run_id}")
           PY
@@ -192,6 +207,7 @@ jobs:
           echo "- Job ID: ${{ inputs.job_id }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Deploy Mode: ${{ inputs.deploy_mode }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Signal Dir: ${{ inputs.signal_dir }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Active Runs Precheck: ${{ steps.precheck_blue.outputs.active_run_ids }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- BLUE Candidate: ${{ steps.precheck_blue.outputs.blue_run_id }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- GREEN Run: ${GREEN_RUN_ID:-unknown}" >> "$GITHUB_STEP_SUMMARY"
           echo "- GREEN Run URL: ${GREEN_RUN_URL:-unknown}" >> "$GITHUB_STEP_SUMMARY"
