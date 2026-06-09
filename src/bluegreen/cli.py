@@ -96,6 +96,7 @@ def _fmt_cli_error(code: str, error_type: str, message: str, hint: str, **ctx: o
 #   BG-C007   wait_blue_ack_timeout      Timed out waiting for BLUE ack
 #   BG-C008   cleanup_table_drop_failed  Could not drop leftover green table
 #   BG-C009   cleanup_list_failed        Could not list tables for cleanup
+#   BG-C010   wait_blue_run_failed       BLUE run terminated in non-success state
 #
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -211,96 +212,369 @@ def cmd_promote(args) -> int:
 
 
 def cmd_wait(args) -> int:
-    """Poll until the blue-green cutover completes or times out."""
+    """Poll until cutover completes in blue-green or hot-restart mode."""
     ws = _get_ws_client()
     fs = _get_fs(ws)
     signal_dir = args.signal_dir
-    run_id = args.run_id
+    run_id = str(args.run_id)
     timeout = args.timeout
     poll = args.poll_interval
+    requested_mode = (getattr(args, "mode", "auto") or "auto").strip().lower()
+    if requested_mode not in {"auto", "blue-green", "hot-restart"}:
+        requested_mode = "auto"
 
     promote_ack_path = f"{signal_dir}/promote_ack_{run_id}"
     start = time.time()
 
-    print(f"Waiting for cutover (timeout={timeout}s, poll={poll}s)")
+    print(
+        f"Waiting for cutover (timeout={timeout}s, poll={poll}s, requested_mode={requested_mode})"
+    )
     print(f"  GREEN run_id: {run_id}")
-    print(f"  Watching: {promote_ack_path}")
 
-    # Phase 1: wait for promote_ack (GREEN detected promote, signaled BLUE)
-    blue_run_id = None
-    while True:
+    def _coerce_timestamp(payload: dict) -> float:
+        raw = payload.get("timestamp", 0)
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _read_json_dict(path: str) -> dict | None:
+        try:
+            payload = json.loads(fs.read_file(path))
+        except Exception:
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    def _discover_hot_restart_blue_run() -> tuple[str | None, str | None, dict | None]:
+        names = fs.list_dir(signal_dir)
+        latest_stop: tuple[float, str] | None = None
+        latest_ack: tuple[float, str, dict] | None = None
+
+        for name in names:
+            if not name.startswith("blue_"):
+                continue
+            blue_id = name.removeprefix("blue_")
+            if not blue_id:
+                continue
+            payload = _read_json_dict(f"{signal_dir}/{name}")
+            if not payload:
+                continue
+            if str(payload.get("new_run_id")) != run_id:
+                continue
+            ts = _coerce_timestamp(payload)
+            if latest_stop is None or ts >= latest_stop[0]:
+                latest_stop = (ts, blue_id)
+
+        for name in names:
+            if not name.startswith("green_"):
+                continue
+            blue_id = name.removeprefix("green_")
+            if not blue_id:
+                continue
+            payload = _read_json_dict(f"{signal_dir}/{name}")
+            if not payload:
+                continue
+            signal_payload = payload.get("signal_payload")
+            if isinstance(signal_payload, str):
+                try:
+                    signal_payload = json.loads(signal_payload)
+                except Exception:
+                    signal_payload = None
+            if not isinstance(signal_payload, dict):
+                continue
+            if str(signal_payload.get("new_run_id")) != run_id:
+                continue
+            ts = _coerce_timestamp(payload)
+            if latest_ack is None or ts >= latest_ack[0]:
+                latest_ack = (ts, blue_id, payload)
+
+        if latest_ack is not None:
+            return (latest_ack[1], "ack", latest_ack[2])
+        if latest_stop is not None:
+            return (latest_stop[1], "stop", None)
+        return (None, None, None)
+
+    def _phase1_timeout(error_type: str, hint: str) -> int:
+        print(
+            "\n"
+            + _fmt_cli_error(
+                "BG-C006",
+                error_type,
+                f"Timed out after {timeout}s waiting for cutover signals.",
+                hint,
+                signal_dir=signal_dir,
+                run_id=run_id,
+                timeout=f"{timeout}s",
+                requested_mode=requested_mode,
+            ),
+            file=sys.stderr,
+        )
+        return 1
+
+    effective_mode: str | None = None
+    blue_run_id: str | None = None
+    blue_ack_payload: dict | None = None
+    blue_ack_seen = False
+
+    if requested_mode == "blue-green":
+        print(f"  Watching: {promote_ack_path}")
+    elif requested_mode == "hot-restart":
+        print(
+            "  Watching for hot-restart handoff signals: blue_<blue_run_id> / green_<blue_run_id>"
+        )
+    else:
+        print(f"  Watching (blue-green): {promote_ack_path}")
+        print("  Watching (hot-restart): blue_<blue_run_id> / green_<blue_run_id>")
+
+    while blue_run_id is None:
         elapsed = time.time() - start
         if elapsed > timeout:
-            print(
-                "\n"
-                + _fmt_cli_error(
-                    "BG-C006",
+            if requested_mode == "blue-green":
+                return _phase1_timeout(
                     "wait_promote_ack_timeout",
-                    f"Timed out after {timeout}s waiting for promote_ack.",
                     "GREEN may not have detected the promote signal. Check:\n"
                     f"  1. Promote signal exists: dbutils.fs.head('{signal_dir}/promote_{run_id}')\n"
-                    "  2. GREEN driver log for errors (BG-E004, BG-E005)\n"
-                    "  3. Increase --timeout if the cutover is legitimately slow.",
-                    signal_dir=signal_dir,
-                    run_id=run_id,
-                    timeout=f"{timeout}s",
-                ),
-                file=sys.stderr,
+                    "  2. GREEN driver log for listener errors (BG-E004, BG-E005)\n"
+                    "  3. Increase --timeout if cutover is legitimately slow.",
+                )
+            if requested_mode == "hot-restart":
+                return _phase1_timeout(
+                    "wait_handoff_signal_timeout",
+                    "GREEN may not have written the hot-restart stop signal yet. Check:\n"
+                    "  1. GREEN driver log for handoff/role-resolution errors\n"
+                    f"  2. Signal files under: {signal_dir}\n"
+                    "  3. Increase --timeout if startup is legitimately slow.",
+                )
+            return _phase1_timeout(
+                "wait_cutover_signal_timeout",
+                "No promote_ack or hot-restart handoff signals were detected. Check:\n"
+                "  1. GREEN driver log for role-resolution and listener errors\n"
+                f"  2. Signal directory contents: {signal_dir}\n"
+                "  3. Use --mode to force the expected path if needed.",
             )
-            return 1
 
-        if fs.file_exists(promote_ack_path):
-            ack = json.loads(fs.read_file(promote_ack_path))
-            blue_run_id = ack.get("blue_run_id")
-            print(f"\n  Promote ack received ({int(elapsed)}s)")
+        if requested_mode in {"auto", "blue-green"} and fs.file_exists(promote_ack_path):
+            ack = _read_json_dict(promote_ack_path)
+            if not ack:
+                sys.stdout.write(
+                    f"\r  [{int(elapsed)}s] Found promote_ack, waiting for valid JSON..."
+                )
+                sys.stdout.flush()
+                time.sleep(poll)
+                continue
+            blue_value = ack.get("blue_run_id")
+            if blue_value is None or str(blue_value) == "":
+                print(
+                    "\n"
+                    + _fmt_cli_error(
+                        "BG-C007",
+                        "wait_blue_ack_timeout",
+                        "promote_ack is missing blue_run_id; cannot continue wait flow.",
+                        "Check GREEN logs for promote ack write errors and validate "
+                        "promote_ack payload format.",
+                        promote_ack_path=promote_ack_path,
+                    ),
+                    file=sys.stderr,
+                )
+                return 1
+            blue_run_id = str(blue_value)
+            effective_mode = "blue-green"
+            print(f"\n  Mode detected: {effective_mode}")
+            print(f"  Promote ack received ({int(elapsed)}s)")
             print(f"  BLUE run_id: {blue_run_id}")
             if ack.get("table_mappings"):
                 for name, mapping in ack["table_mappings"].items():
                     print(f"  {name}: {mapping['blue']} -> {mapping['green']}")
             break
 
-        sys.stdout.write(f"\r  [{int(elapsed)}s] Waiting for promote_ack...")
+        if requested_mode in {"auto", "hot-restart"}:
+            discovered_blue_run, source, ack_payload = _discover_hot_restart_blue_run()
+            if discovered_blue_run:
+                blue_run_id = discovered_blue_run
+                effective_mode = "hot-restart"
+                if source == "ack":
+                    blue_ack_payload = ack_payload
+                    blue_ack_seen = True
+                print(f"\n  Mode detected: {effective_mode}")
+                if source == "stop":
+                    print(f"  Handoff signal detected ({int(elapsed)}s)")
+                else:
+                    print(f"  BLUE ack already present ({int(elapsed)}s)")
+                print(f"  BLUE run_id: {blue_run_id}")
+                break
+
+        if requested_mode == "blue-green":
+            label = "promote_ack"
+        elif requested_mode == "hot-restart":
+            label = "hot-restart handoff signal"
+        else:
+            label = "promote_ack or hot-restart handoff signal"
+        sys.stdout.write(f"\r  [{int(elapsed)}s] Waiting for {label}...")
         sys.stdout.flush()
         time.sleep(poll)
 
-    # Phase 2: wait for BLUE ack (graceful shutdown)
+    def _enum_name(value) -> str | None:
+        if value is None:
+            return None
+        if hasattr(value, "name") and value.name:
+            return str(value.name)
+        if hasattr(value, "value") and value.value is not None:
+            return str(value.value)
+        return str(value)
+
+    def _blue_run_state(blue_id: str):
+        if not ws:
+            return (None, None, None)
+        run = ws.jobs.get_run(run_id=int(blue_id))
+        state = getattr(run, "state", None)
+        if not state:
+            return (None, None, None)
+        life_cycle = _enum_name(getattr(state, "life_cycle_state", None))
+        result = _enum_name(getattr(state, "result_state", None))
+        message = getattr(state, "state_message", None) or getattr(state, "message", None)
+        return (life_cycle, result, message)
+
+    def _blue_failed(result_state: str | None) -> bool:
+        if not result_state:
+            return False
+        return result_state.upper() in {
+            "FAILED",
+            "TIMEDOUT",
+            "INTERNAL_ERROR",
+            "UPSTREAM_FAILED",
+            "CANCELED",
+            "CANCELLED",
+        }
+
+    if not blue_run_id:
+        print(
+            _fmt_cli_error(
+                "BG-C007",
+                "wait_blue_ack_timeout",
+                "Could not determine BLUE run_id from signals.",
+                "Provide --mode explicitly and verify signal files are being written.",
+                requested_mode=requested_mode,
+                signal_dir=signal_dir,
+            ),
+            file=sys.stderr,
+        )
+        return 1
+
+    # Phase 2: wait for BLUE ack (preferred) or BLUE termination (Jobs API)
+    blue_terminated = False
     if blue_run_id:
         blue_ack_path = f"{signal_dir}/green_{blue_run_id}"
         print(f"  Watching: {blue_ack_path}")
-        while True:
-            elapsed = time.time() - start
-            if elapsed > timeout:
-                print(
-                    "\n"
-                    + _fmt_cli_error(
-                        "BG-C007",
-                        "wait_blue_ack_timeout",
-                        f"Timed out after {timeout}s waiting for BLUE to ack shutdown.",
-                        "GREEN sent the stop signal but BLUE hasn't acked. Check:\n"
-                        f"  1. BLUE driver log for hung stream.stop() or errors\n"
-                        f"  2. Stop signal exists: dbutils.fs.head('{signal_dir}/blue_{blue_run_id}')\n"
-                        "  3. Cancel BLUE manually from the Jobs UI if stuck.\n"
-                        "  4. Increase --timeout if BLUE's streams need longer to drain.",
-                        blue_run_id=blue_run_id,
-                        timeout=f"{timeout}s",
-                    ),
-                    file=sys.stderr,
-                )
-                return 1
-
-            if fs.file_exists(blue_ack_path):
-                blue_ack = json.loads(fs.read_file(blue_ack_path))
-                print(f"\n  BLUE acked shutdown ({int(elapsed)}s)")
-                streams = blue_ack.get("stopped_streams", [])
+        if blue_ack_seen:
+            elapsed = int(time.time() - start)
+            print(f"  BLUE acked shutdown ({elapsed}s)")
+            streams = (blue_ack_payload or {}).get("stopped_streams", [])
+            if streams:
                 print(f"  Stopped streams: {', '.join(streams)}")
-                break
+        else:
+            while True:
+                elapsed = time.time() - start
+                if elapsed > timeout:
+                    if args.job_id and ws:
+                        timeout_msg = (
+                            f"Timed out after {timeout}s waiting for BLUE ack or BLUE termination."
+                        )
+                        timeout_hint = (
+                            "GREEN sent the stop signal but BLUE is still active (or could not be "
+                            "verified). Check:\n"
+                            "  1. BLUE driver log for hung stream.stop() or errors\n"
+                            f"  2. Stop signal exists: dbutils.fs.head('{signal_dir}/blue_{blue_run_id}')\n"
+                            "  3. Databricks Jobs UI: confirm BLUE run state\n"
+                            "  4. Increase --timeout if BLUE's streams need longer to drain."
+                        )
+                    else:
+                        timeout_msg = (
+                            f"Timed out after {timeout}s waiting for BLUE to ack shutdown."
+                        )
+                        timeout_hint = (
+                            "GREEN sent the stop signal but BLUE hasn't acked. Check:\n"
+                            f"  1. BLUE driver log for hung stream.stop() or errors\n"
+                            f"  2. Stop signal exists: dbutils.fs.head('{signal_dir}/blue_{blue_run_id}')\n"
+                            "  3. Cancel BLUE manually from the Jobs UI if stuck.\n"
+                            "  4. Increase --timeout if BLUE's streams need longer to drain."
+                        )
+                    print(
+                        "\n"
+                        + _fmt_cli_error(
+                            "BG-C007",
+                            "wait_blue_ack_timeout",
+                            timeout_msg,
+                            timeout_hint,
+                            mode=effective_mode,
+                            blue_run_id=blue_run_id,
+                            timeout=f"{timeout}s",
+                        ),
+                        file=sys.stderr,
+                    )
+                    return 1
 
-            sys.stdout.write(f"\r  [{int(elapsed)}s] Waiting for BLUE ack...")
-            sys.stdout.flush()
-            time.sleep(poll)
+                if fs.file_exists(blue_ack_path):
+                    blue_ack = json.loads(fs.read_file(blue_ack_path))
+                    print(f"\n  BLUE acked shutdown ({int(elapsed)}s)")
+                    streams = blue_ack.get("stopped_streams", [])
+                    if streams:
+                        print(f"  Stopped streams: {', '.join(streams)}")
+                    blue_ack_seen = True
+                    blue_ack_payload = blue_ack
+                    break
 
-    # Phase 3: confirm BLUE run terminated via Jobs API
-    if args.job_id and ws and blue_run_id:
+                # Off-cluster filesystem views can lag; treat BLUE termination as success
+                # when a job_id is provided and the run is no longer active.
+                if args.job_id and ws:
+                    try:
+                        runs = list(
+                            ws.jobs.list_runs(
+                                job_id=int(args.job_id),
+                                active_only=True,
+                            )
+                        )
+                        active_ids = {r.run_id for r in runs}
+                        if int(blue_run_id) not in active_ids:
+                            try:
+                                life_cycle, result_state, state_message = _blue_run_state(
+                                    blue_run_id
+                                )
+                            except Exception:
+                                # Keep polling if state cannot be fetched yet.
+                                life_cycle, result_state, state_message = (None, None, None)
+                            if _blue_failed(result_state):
+                                print(
+                                    "\n"
+                                    + _fmt_cli_error(
+                                        "BG-C010",
+                                        "wait_blue_run_failed",
+                                        "BLUE terminated with a failure state.",
+                                        "Check BLUE driver logs and run output for root cause.",
+                                        blue_run_id=blue_run_id,
+                                        lifecycle=life_cycle,
+                                        result_state=result_state,
+                                        state_message=state_message or "",
+                                    ),
+                                    file=sys.stderr,
+                                )
+                                return 1
+                            if result_state and result_state.upper() == "SUCCESS":
+                                print(
+                                    f"\n  BLUE run {blue_run_id} terminated successfully "
+                                    f"({int(elapsed)}s)"
+                                )
+                                blue_terminated = True
+                                break
+                    except Exception:
+                        pass
+
+                wait_label = "BLUE ack or termination" if args.job_id and ws else "BLUE ack"
+                sys.stdout.write(f"\r  [{int(elapsed)}s] Waiting for {wait_label}...")
+                sys.stdout.flush()
+                time.sleep(poll)
+
+    # Phase 3: confirm BLUE run terminated via Jobs API (if not already observed).
+    if args.job_id and ws and blue_run_id and not blue_terminated:
         while True:
             elapsed = time.time() - start
             if elapsed > timeout:
@@ -315,8 +589,29 @@ def cmd_wait(args) -> int:
                 )
                 active_ids = {r.run_id for r in runs}
                 if int(blue_run_id) not in active_ids:
-                    print(f"  BLUE run {blue_run_id} terminated")
-                    break
+                    try:
+                        life_cycle, result_state, state_message = _blue_run_state(blue_run_id)
+                    except Exception as e:
+                        print(f"  WARNING: Could not verify run state: {e}", file=sys.stderr)
+                        break
+                    if _blue_failed(result_state):
+                        print(
+                            _fmt_cli_error(
+                                "BG-C010",
+                                "wait_blue_run_failed",
+                                "BLUE terminated with a failure state.",
+                                "Check BLUE driver logs and run output for root cause.",
+                                blue_run_id=blue_run_id,
+                                lifecycle=life_cycle,
+                                result_state=result_state,
+                                state_message=state_message or "",
+                            ),
+                            file=sys.stderr,
+                        )
+                        return 1
+                    if result_state and result_state.upper() == "SUCCESS":
+                        print(f"  BLUE run {blue_run_id} terminated")
+                        break
             except Exception as e:
                 print(f"  WARNING: Could not verify run state: {e}", file=sys.stderr)
                 break
@@ -326,6 +621,7 @@ def cmd_wait(args) -> int:
 
     # Output machine-readable summary for CI
     summary = {
+        "mode": effective_mode or requested_mode,
         "green_run_id": run_id,
         "blue_run_id": blue_run_id,
         "elapsed_seconds": int(time.time() - start),
@@ -712,12 +1008,19 @@ def main():
         "wait",
         help="Wait for cutover to complete",
         description=(
-            "Poll until promote_ack and BLUE ack signals appear,\n"
-            "confirming the cutover is complete."
+            "Poll until cutover signals appear, then wait for BLUE ack.\n"
+            "In auto mode (default), supports both blue-green and hot-restart.\n"
+            "With --job-id, BLUE run termination is also accepted as success."
         ),
     )
     p.add_argument("--signal-dir", required=True, help="Signal directory path")
     p.add_argument("--run-id", required=True, help="GREEN run ID")
+    p.add_argument(
+        "--mode",
+        choices=["auto", "blue-green", "hot-restart"],
+        default="auto",
+        help="Wait strategy (default: auto)",
+    )
     p.add_argument(
         "--job-id",
         default=None,

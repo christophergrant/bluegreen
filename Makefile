@@ -2,7 +2,7 @@
 
 # ── individual targets ────────────────────────────────────────────────────
 
-.PHONY: lint format typecheck test check install
+.PHONY: lint format typecheck test test-integration check install
 
 lint:          ## Run ruff linter
 	uv run ruff check src/ tests/
@@ -13,8 +13,11 @@ format:        ## Run ruff formatter (write mode)
 typecheck:     ## Run ty type checker
 	uv run ty check
 
-test:          ## Run pytest
-	uv run pytest tests/ -v
+test:          ## Run unit tests (excludes integration)
+	uv run pytest tests/ -v --ignore=tests/integration -n auto --dist loadfile
+
+test-integration:  ## Run integration tests (requires PySpark)
+	uv run --group integration pytest tests/integration/ -v
 
 # ── aggregate targets ─────────────────────────────────────────────────────
 

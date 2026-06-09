@@ -1,0 +1,7 @@
+flowchart LR
+  A[promote_<green_id>] --> B[GREEN reads promote]
+  B --> C[GREEN writes blue_<blue_id>]
+  C --> D[BLUE stops]
+  D --> E[BLUE writes green_<blue_id>]
+  E --> F[GREEN switches to prod sinks]
+  F --> G[GREEN writes promote_ack_<green_id>]

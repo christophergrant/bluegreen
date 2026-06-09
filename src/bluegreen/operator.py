@@ -52,8 +52,10 @@ from opentelemetry import trace
 from bluegreen._fs import FileIO
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pyspark.sql import DataFrame, SparkSession
-    from pyspark.sql.streaming import StreamingQuery
+    from pyspark.sql.streaming import DataStreamWriter, StreamingQuery
 
 log = logging.getLogger("bluegreen")
 _tracer = trace.get_tracer("bluegreen.operator")
@@ -79,6 +81,7 @@ _tracer = trace.get_tracer("bluegreen.operator")
 #   BG-E014   jobs_api_error             Jobs API call failed during role resolution
 #   BG-E015   shutdown_interrupted       Exception during graceful shutdown
 #   BG-E016   blue_crashed_auto_promote BLUE crashed, GREEN auto-promoting
+#   BG-E017   hot_restart_missing_blue_run GREEN could not resolve BLUE run id
 #
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -172,12 +175,54 @@ _VALID_TRANSITIONS: dict[CutoverState, frozenset[CutoverState]] = {
 
 @dataclass
 class StructuredStream:
-    """Wraps a Spark writeStream with start/stop lifecycle."""
+    """Wraps a Spark writeStream with start/stop lifecycle.
+
+    The stream can write to a Unity Catalog table, a file path, or an
+    arbitrary sink via ``sink_fn``.
+
+    Table / path sinks (default)
+    ----------------------------
+    Set ``output`` to a UC table name (``catalog.schema.table``) or a file
+    path.  The library builds the full ``DataStreamWriter`` from the
+    declared fields (``write_format``, ``output_mode``, ``write_options``,
+    etc.) and calls ``.toTable()`` or ``.start()`` automatically.
+
+    Custom sinks (``sink_fn``)
+    --------------------------
+    For sinks that the built-in table/path logic does not cover — Kafka,
+    ``foreachBatch``, ``foreach``, or any other Spark sink — pass a
+    ``sink_fn``.  The function receives a ``DataStreamWriter`` that already
+    has ``queryName``, ``checkpointLocation``, and ``trigger`` configured
+    and must return a started ``StreamingQuery``::
+
+        def kafka_sink(writer: DataStreamWriter) -> StreamingQuery:
+            return (
+                writer
+                .outputMode("append")
+                .format("kafka")
+                .option("kafka.bootstrap.servers", "broker:9092")
+                .option("topic", "out-topic")
+                .start()
+            )
+
+        stream = StructuredStream(
+            name="kafka_pipe",
+            stream=df,
+            checkpoint_location="/Volumes/.../checkpoints/kafka_pipe",
+            sink_fn=kafka_sink,
+        )
+
+    For **blue-green** mode, provide ``green_sink_fn`` to write to an
+    isolated green destination (e.g. a different Kafka topic or cluster).
+    The operator swaps ``sink_fn`` → ``green_sink_fn`` when running as
+    GREEN, mirroring how ``output`` is swapped to ``green_output`` for
+    table sinks.
+    """
 
     name: str
     stream: DataFrame
     checkpoint_location: str
-    output: str
+    output: str = ""
     green_checkpoint_location: str = ""
     green_output: str = ""
     output_mode: str = "append"
@@ -185,7 +230,13 @@ class StructuredStream:
     write_options: dict = field(default_factory=dict)
     write_format: str = "delta"
     spark_conf: dict = field(default_factory=dict)
+    sink_fn: Callable[[DataStreamWriter], StreamingQuery] | None = None
+    green_sink_fn: Callable[[DataStreamWriter], StreamingQuery] | None = None
     _query: StreamingQuery | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self):
+        if not self.output and self.sink_fn is None:
+            raise ValueError("StructuredStream requires either 'output' (table/path) or 'sink_fn'")
 
     @property
     def is_active(self) -> bool:
@@ -194,7 +245,7 @@ class StructuredStream:
     @property
     def _output_is_table(self) -> bool:
         """True when output looks like a Unity Catalog table (catalog.schema.table)."""
-        return "." in self.output and not self.output.startswith("/")
+        return bool(self.output) and "." in self.output and not self.output.startswith("/")
 
     def start(self) -> StreamingQuery:
         reserved = {"checkpointLocation", "path"}
@@ -211,10 +262,16 @@ class StructuredStream:
 
         writer = (
             self.stream.writeStream.queryName(self.name)
-            .outputMode(self.output_mode)
-            .format(self.write_format)
-            .trigger(**self.trigger)
             .option("checkpointLocation", self.checkpoint_location)
+            .trigger(**self.trigger)
+        )
+        if self.sink_fn is not None:
+            self._query = self.sink_fn(writer)
+            return self._query
+
+        writer = (
+            writer.outputMode(self.output_mode)
+            .format(self.write_format)
             .options(**self.write_options)
         )
         if self._output_is_table:
@@ -290,6 +347,12 @@ class StreamOperator:
     """
 
     _VALID_MODES = ("blue-green", "hot-restart")
+    _DEFAULT_HANDOFF_TIMEOUT_SECONDS = 1800.0
+    _DEFAULT_BLUE_ACK_CHECKPOINT_POLL_SECONDS = 30.0
+    _DEFAULT_BLUE_ACK_CHECKPOINT_POLL_INTERVAL_SECONDS = 5.0
+    _DEFAULT_KILL_BLUE_ON_TIMEOUT = False
+    _HOT_RESTART_ROLE_RECHECK_ATTEMPTS = 2
+    _HOT_RESTART_ROLE_RECHECK_SECONDS = 1.0
 
     def __init__(
         self,
@@ -301,6 +364,9 @@ class StreamOperator:
         max_listener_failures: int = 10,
         on_incompatible: str = "fresh",
         cutover_timeout_seconds: float | None = None,
+        handoff_timeout_seconds: float | None = None,
+        blue_ack_checkpoint_poll_seconds: float | None = None,
+        kill_blue_on_timeout: bool | None = None,
     ):
         """
         Parameters
@@ -328,6 +394,20 @@ class StreamOperator:
             a ``RuntimeError`` is raised for alerting.
 
             ``None`` (default) disables the timeout.
+        handoff_timeout_seconds : float or None
+            Timeout for hot-restart handoff wait (GREEN waiting for BLUE
+            ack/termination). If not provided, resolves from Spark conf key
+            ``bluegreen.handoff_timeout_seconds`` and falls back to 1800s.
+        blue_ack_checkpoint_poll_seconds : float or None
+            On BLUE stop-signal handling, poll each active stream checkpoint
+            for a new file under ``offsets/`` or ``commits/`` for this many
+            seconds before stopping streams. If not provided, resolves from
+            Spark conf key ``bluegreen.blue_ack_checkpoint_poll_seconds`` and
+            falls back to 30s. Set to 0 to disable.
+        kill_blue_on_timeout : bool or None
+            If true, GREEN will cancel BLUE via Jobs API when hot-restart
+            handoff times out. Defaults to false. Can also be set with Spark
+            conf key ``bluegreen.kill_blue_on_timeout``.
         """
         if on_incompatible not in ("fresh", "fail", "force"):
             raise ValueError(
@@ -373,6 +453,20 @@ class StreamOperator:
         self.poll_seconds = poll_seconds
         self.max_listener_failures = max_listener_failures
         self.cutover_timeout_seconds = cutover_timeout_seconds
+        self.handoff_timeout_seconds = self._resolve_handoff_timeout_seconds(
+            handoff_timeout_seconds
+        )
+        self.blue_ack_checkpoint_poll_seconds = self._resolve_blue_ack_checkpoint_poll_seconds(
+            blue_ack_checkpoint_poll_seconds
+        )
+        self.kill_blue_on_timeout = self._resolve_kill_blue_on_timeout(kill_blue_on_timeout)
+        log.info(
+            "Resolved handoff controls: handoff_timeout_seconds=%.0f "
+            "blue_ack_checkpoint_poll_seconds=%.0f kill_blue_on_timeout=%s",
+            self.handoff_timeout_seconds,
+            self.blue_ack_checkpoint_poll_seconds,
+            self.kill_blue_on_timeout,
+        )
         self.streams: list[StructuredStream] = []
         self.role: str | None = None
         self._shutdown = threading.Event()
@@ -439,6 +533,83 @@ class StreamOperator:
                 return conf_val
 
         return None
+
+    def _resolve_float_conf(
+        self,
+        *,
+        explicit: float | None,
+        spark_keys: tuple[str, ...],
+        default: float,
+        allow_zero: bool = False,
+    ) -> float:
+        """Resolve a positive float setting from arg, Spark conf, then default."""
+        if explicit is not None:
+            if explicit < 0 or (explicit == 0 and not allow_zero):
+                raise ValueError(f"Expected a positive value, got {explicit!r}")
+            return float(explicit)
+
+        for key in spark_keys:
+            with suppress(Exception):
+                raw = self.spark.conf.get(key)
+                if raw is None or raw == "":
+                    continue
+                value = float(raw)
+                if value < 0 or (value == 0 and not allow_zero):
+                    raise ValueError(f"Spark conf {key} must be > 0, got {raw!r}")
+                return value
+
+        return default
+
+    def _resolve_handoff_timeout_seconds(self, handoff_timeout_seconds: float | None) -> float:
+        return self._resolve_float_conf(
+            explicit=handoff_timeout_seconds,
+            spark_keys=("bluegreen.handoff_timeout_seconds", "handoff_timeout_seconds"),
+            default=self._DEFAULT_HANDOFF_TIMEOUT_SECONDS,
+            allow_zero=False,
+        )
+
+    def _resolve_blue_ack_checkpoint_poll_seconds(
+        self, blue_ack_checkpoint_poll_seconds: float | None
+    ) -> float:
+        return self._resolve_float_conf(
+            explicit=blue_ack_checkpoint_poll_seconds,
+            spark_keys=(
+                "bluegreen.blue_ack_checkpoint_poll_seconds",
+                "blue_ack_checkpoint_poll_seconds",
+            ),
+            default=self._DEFAULT_BLUE_ACK_CHECKPOINT_POLL_SECONDS,
+            allow_zero=True,
+        )
+
+    def _resolve_bool_conf(
+        self,
+        *,
+        explicit: bool | None,
+        spark_keys: tuple[str, ...],
+        default: bool,
+    ) -> bool:
+        if explicit is not None:
+            return bool(explicit)
+
+        for key in spark_keys:
+            with suppress(Exception):
+                raw = self.spark.conf.get(key)
+                if raw is None:
+                    continue
+                text = str(raw).strip().lower()
+                if text in {"1", "true", "yes", "on"}:
+                    return True
+                if text in {"0", "false", "no", "off"}:
+                    return False
+
+        return default
+
+    def _resolve_kill_blue_on_timeout(self, kill_blue_on_timeout: bool | None) -> bool:
+        return self._resolve_bool_conf(
+            explicit=kill_blue_on_timeout,
+            spark_keys=("bluegreen.kill_blue_on_timeout", "kill_blue_on_timeout"),
+            default=self._DEFAULT_KILL_BLUE_ON_TIMEOUT,
+        )
 
     # ── identity ───────────────────────────────────────────────────────────
 
@@ -582,7 +753,7 @@ class StreamOperator:
                 return BLUE
 
             # Tiebreaker: the run that started first is BLUE.
-            # This handles the race where both runs resolve simultaneously.
+            # Equal start_time → lower run_id wins (deterministic, matches TLA+ spec).
             other = others[0]
             my_info = next((r for r in all_runs if r.run_id == my_run), None)
             my_start: int = my_info.start_time if my_info and my_info.start_time is not None else 0
@@ -591,8 +762,7 @@ class StreamOperator:
             span.set_attribute("bluegreen.other_start_time", other_start)
             span.set_attribute("bluegreen.other_run_id", str(other.run_id))
 
-            if my_start <= other_start:
-                # I started first (or same instant) → I'm BLUE
+            if my_start < other_start:
                 log.info(
                     "I started at %s, other at %s — I am BLUE",
                     my_start,
@@ -602,8 +772,31 @@ class StreamOperator:
                 span.set_attribute("bluegreen.role_reason", "started_first")
                 self._other_run_id = str(other.run_id)
                 return BLUE
+            elif my_start == other_start:
+                # Same start_time — fall back to run_id for deterministic tiebreak.
+                if my_run < other.run_id:
+                    log.info(
+                        "Same start_time %s, my run_id %s < other %s — I am BLUE",
+                        my_start,
+                        my_run,
+                        other.run_id,
+                    )
+                    span.set_attribute("bluegreen.role", BLUE)
+                    span.set_attribute("bluegreen.role_reason", "lower_run_id")
+                    self._other_run_id = str(other.run_id)
+                    return BLUE
+                else:
+                    log.info(
+                        "Same start_time %s, my run_id %s >= other %s — I am GREEN",
+                        my_start,
+                        my_run,
+                        other.run_id,
+                    )
+                    span.set_attribute("bluegreen.role", GREEN)
+                    span.set_attribute("bluegreen.role_reason", "higher_run_id")
+                    self._other_run_id = str(other.run_id)
+                    return GREEN
             else:
-                # I started later → I'm GREEN
                 log.info(
                     "I started at %s, other at %s — I am GREEN",
                     my_start,
@@ -613,6 +806,41 @@ class StreamOperator:
                 span.set_attribute("bluegreen.role_reason", "started_later")
                 self._other_run_id = str(other.run_id)
                 return GREEN
+
+    def _reconcile_hot_restart_role(self) -> None:
+        """Re-check role briefly to absorb transient "sole run" API views.
+
+        In hot-restart mode, a just-launched GREEN can momentarily see itself
+        as the only active run and resolve as BLUE. A short second lookup
+        reduces false BLUE classifications before streams start.
+        """
+        if self._is_blue_green:
+            return
+        if self.role not in {BLUE, GREEN}:
+            return
+        if self.job_id == "local" or self.run_id.startswith("local_"):
+            return
+        if self._other_run_id:
+            return
+
+        for attempt in range(1, self._HOT_RESTART_ROLE_RECHECK_ATTEMPTS + 1):
+            if attempt > 1:
+                time.sleep(self._HOT_RESTART_ROLE_RECHECK_SECONDS)
+            previous_role = self.role
+            previous_other_run = self._other_run_id
+            refreshed_role = self._resolve_role()
+            self.role = refreshed_role
+            if self.role != previous_role or self._other_run_id != previous_other_run:
+                log.info(
+                    "[HOT-RESTART] Role reconciliation updated role=%s other_run_id=%s "
+                    "(attempt %d/%d)",
+                    self.role,
+                    self._other_run_id,
+                    attempt,
+                    self._HOT_RESTART_ROLE_RECHECK_ATTEMPTS,
+                )
+            if self._other_run_id:
+                return
 
     # ── state machine ──────────────────────────────────────────────────────
 
@@ -887,7 +1115,7 @@ class StreamOperator:
                     green_table = f"{blue_output}_{tag}__green"
                     s.green_output = green_table
                     self._blue_output_map[s.name] = blue_output
-                    if s.write_format == "delta":
+                    if s.write_format == "delta" and s.sink_fn is None:
                         with _tracer.start_as_current_span(
                             "shallow_clone",
                             attributes={
@@ -898,6 +1126,11 @@ class StreamOperator:
                         ):
                             self._create_shallow_clone(blue_output, green_table)
                     s.output = green_table
+
+                # Sink function isolation (blue-green mode only)
+                if self._is_blue_green and s.green_sink_fn is not None:
+                    log.info("[GREEN] Swapping sink_fn to green_sink_fn for '%s'", s.name)
+                    s.sink_fn = s.green_sink_fn
 
             span.set_attribute(
                 "bluegreen.green_tables",
@@ -951,10 +1184,11 @@ class StreamOperator:
                     )
 
         # In blue-green mode, ensure every stream has green_output set
-        # so output isolation kicks in.
+        # so output isolation kicks in.  Skip when output is empty
+        # (sink_fn streams handle their own output).
         if self._is_blue_green:
             for s in self.streams:
-                if not s.green_output:
+                if not s.green_output and s.output:
                     s.green_output = f"{s.output}__green"
                     log.debug(
                         "Auto-derived green_output for '%s': %s",
@@ -1025,6 +1259,69 @@ class StreamOperator:
 
     def _write_file(self, path: str, content: str):
         self._fs.write_file(path, content)
+
+    def _list_dir(self, path: str) -> list[str]:
+        return self._fs.list_dir(path)
+
+    @staticmethod
+    def _max_numeric_entry(entries: list[str]) -> int | None:
+        vals = [int(name) for name in entries if name.isdigit()]
+        return max(vals) if vals else None
+
+    def _checkpoint_markers(self, checkpoint_location: str) -> tuple[int | None, int | None]:
+        offsets = self._max_numeric_entry(self._list_dir(f"{checkpoint_location}/offsets"))
+        commits = self._max_numeric_entry(self._list_dir(f"{checkpoint_location}/commits"))
+        return offsets, commits
+
+    @staticmethod
+    def _marker_advanced(prev: int | None, curr: int | None) -> bool:
+        if prev is None:
+            return curr is not None
+        if curr is None:
+            return False
+        return curr > prev
+
+    def _poll_checkpoint_for_new_batch(self, stream: StructuredStream) -> None:
+        """After stop signal, poll checkpoint offsets/commits for new files."""
+        timeout = self.blue_ack_checkpoint_poll_seconds
+        if timeout <= 0:
+            return
+        baseline_offsets, baseline_commits = self._checkpoint_markers(stream.checkpoint_location)
+        log.info(
+            "[BLUE] Stop signal received for '%s'; polling checkpoint for new files "
+            "(timeout=%.0fs, offsets=%s, commits=%s)",
+            stream.name,
+            timeout,
+            baseline_offsets,
+            baseline_commits,
+        )
+        deadline = time.monotonic() + timeout
+        poll_interval = min(
+            self.poll_seconds, self._DEFAULT_BLUE_ACK_CHECKPOINT_POLL_INTERVAL_SECONDS
+        )
+        while time.monotonic() < deadline and not self._shutdown.is_set():
+            offsets_now, commits_now = self._checkpoint_markers(stream.checkpoint_location)
+            if self._marker_advanced(baseline_offsets, offsets_now) or self._marker_advanced(
+                baseline_commits, commits_now
+            ):
+                log.info(
+                    "[BLUE] Checkpoint progressed for '%s': offsets %s→%s, commits %s→%s",
+                    stream.name,
+                    baseline_offsets,
+                    offsets_now,
+                    baseline_commits,
+                    commits_now,
+                )
+                return
+            time.sleep(poll_interval)
+        log.info(
+            "[BLUE] No new offsets/commits files observed for '%s' within %.0fs "
+            "(offsets=%s, commits=%s)",
+            stream.name,
+            timeout,
+            baseline_offsets,
+            baseline_commits,
+        )
 
     def _copy_offsets_only(self, src: str, dest: str):
         """Copy checkpoint metadata (offsets, commits, sources, metadata) but skip state/.
@@ -1210,6 +1507,7 @@ class StreamOperator:
         try:
             self._set_state(CutoverState.RESOLVING_ROLE)
             self.role = self._resolve_role()
+            self._reconcile_hot_restart_role()
             log.info(
                 "[BLUEGREEN] Role resolved: %s (run_id=%s, job_id=%s)",
                 self.role,
@@ -1217,6 +1515,8 @@ class StreamOperator:
                 self.job_id,
             )
             self._run_span.set_attribute("bluegreen.role", self.role)
+            if self._other_run_id:
+                self._run_span.set_attribute("bluegreen.other_run_id", self._other_run_id)
             self._run_span.set_attribute(
                 "bluegreen.streams", json.dumps([s.name for s in self.streams])
             )
@@ -1241,9 +1541,25 @@ class StreamOperator:
                         "bluegreen.green_startup.isolate_seconds",
                         round(_isolate_elapsed, 3),
                     )
-            elif self.role == GREEN and self._other_run_id:
+            elif self.role == GREEN and not self._is_blue_green:
                 # Hot-restart mode: signal BLUE to stop and wait for it to
                 # finish before starting streams on BLUE's checkpoint directly.
+                if not self._other_run_id:
+                    msg = _fmt_error(
+                        "BG-E017",
+                        "hot_restart_missing_blue_run",
+                        "GREEN could not resolve BLUE run_id in hot-restart mode, "
+                        "so handoff cannot be completed safely.",
+                        "This is usually an active-run race or stale Jobs API view. "
+                        "Verify exactly two active runs for the job, then retry the "
+                        "deployment. If the issue persists, inspect role-resolution "
+                        "logs for 'sole_run'.",
+                        job_id=self.job_id,
+                        green_run_id=self.run_id,
+                        mode=self.mode,
+                    )
+                    log.critical(msg)
+                    raise RuntimeError(msg)
                 self._hot_restart_handoff()
 
             log.info(
@@ -1317,7 +1633,8 @@ class StreamOperator:
             self._listener.start()
             self._await_termination()
         except Exception as exc:
-            if self._state != CutoverState.FAILED:
+            crash_state = self._state
+            if crash_state != CutoverState.FAILED:
                 self._set_state(CutoverState.FAILED)
             role = self.role or "unknown"
             if role == GREEN:
@@ -1325,11 +1642,11 @@ class StreamOperator:
                     _fmt_error(
                         "BG-E009",
                         "green_crash",
-                        f"GREEN crashed in state '{self._state.value}': {exc}",
+                        f"GREEN crashed in state '{crash_state.value}': {exc}",
                         "If GREEN already wrote a stop signal, BLUE may shut down "
                         "leaving zero writers. Monitor BLUE, then restart the job. "
                         f"Clean up signals first: dbutils.fs.rm('{self.signal_dir}', recurse=True)",
-                        state=self._state.value,
+                        state=crash_state.value,
                         run_id=self.run_id,
                     )
                 )
@@ -1338,11 +1655,11 @@ class StreamOperator:
                     _fmt_error(
                         "BG-E010",
                         "blue_crash",
-                        f"BLUE crashed in state '{self._state.value}': {exc}",
+                        f"BLUE crashed in state '{crash_state.value}': {exc}",
                         "No ack was written. If GREEN is running, it will detect "
                         "termination via the Jobs API and take over. Otherwise, "
                         f"restart the job. Clean signals: dbutils.fs.rm('{self.signal_dir}', recurse=True)",
-                        state=self._state.value,
+                        state=crash_state.value,
                         run_id=self.run_id,
                     )
                 )
@@ -1552,23 +1869,23 @@ class StreamOperator:
     def _wait_for_blue_ack(self, span) -> None:
         """Poll until BLUE acknowledges shutdown or its run terminates.
 
-        The wait budget is derived from the cutover timeout (if set),
-        capped at 120 s as a minimum so fast-path cutovers don't wait
-        forever when no timeout is configured.
+        The wait budget is derived from the cutover deadline (if set),
+        otherwise from ``handoff_timeout_seconds`` (default 1800s).
         """
         if not self._other_run_id:
             return
         blue_ack_path = f"{self.signal_dir}/{GREEN}_{self._other_run_id}"
         if self._cutover_deadline is not None:
             max_wait = max(self._cutover_deadline - time.monotonic(), 0)
-        elif self.cutover_timeout_seconds:
-            max_wait = self.cutover_timeout_seconds
         else:
-            max_wait = 120
+            max_wait = self.handoff_timeout_seconds
         waited = 0
+        wait_result = "timeout"
+        last_blue_state = "unknown"
         while waited < max_wait:
             if self._file_exists(blue_ack_path):
                 log.info("[GREEN] BLUE ack detected at %s", blue_ack_path)
+                wait_result = "ack"
                 break
             try:
                 from databricks.sdk import WorkspaceClient
@@ -1579,14 +1896,63 @@ class StreamOperator:
                     if run.state and run.state.life_cycle_state
                     else ""
                 )
+                if state:
+                    last_blue_state = state
                 if state in ("TERMINATED", "INTERNAL_ERROR", "SKIPPED"):
                     log.info("[GREEN] BLUE run %s terminated (%s)", self._other_run_id, state)
+                    wait_result = "terminated"
                     break
             except Exception:
                 log.debug("Could not check BLUE run status via SDK", exc_info=True)
-            time.sleep(5)
-            waited += 5
+            time.sleep(self.poll_seconds)
+            waited += self.poll_seconds
         span.set_attribute("bluegreen.blue_wait_seconds", waited)
+        span.set_attribute("bluegreen.blue_wait_result", wait_result)
+        if wait_result == "timeout":
+            kill_attempted = False
+            kill_succeeded = False
+            kill_error = ""
+            if self.kill_blue_on_timeout:
+                kill_attempted = True
+                try:
+                    from databricks.sdk import WorkspaceClient
+
+                    WorkspaceClient().jobs.cancel_run(run_id=int(self._other_run_id))
+                    kill_succeeded = True
+                    log.warning(
+                        "[GREEN] Handoff timed out; cancel_run requested for BLUE run %s",
+                        self._other_run_id,
+                    )
+                except Exception as exc:
+                    kill_error = str(exc)
+                    log.warning(
+                        "[GREEN] Failed to cancel BLUE run %s after handoff timeout: %s",
+                        self._other_run_id,
+                        exc,
+                    )
+            msg = _fmt_error(
+                "BG-E003",
+                "cutover_timeout",
+                f"Timed out after {int(max_wait)}s waiting for BLUE run "
+                f"{self._other_run_id} to ack or terminate.",
+                "BLUE may be hung in stream stop. Check BLUE driver logs for "
+                "'graceful_shutdown'/'stop_stream' activity or cancel BLUE "
+                "from the Jobs UI.",
+                blue_run_id=self._other_run_id,
+                ack_path=blue_ack_path,
+                waited_seconds=waited,
+                last_blue_state=last_blue_state,
+                kill_blue_on_timeout=self.kill_blue_on_timeout,
+                kill_attempted=kill_attempted,
+                kill_succeeded=kill_succeeded,
+                kill_error=kill_error or "none",
+            )
+            span.set_attribute("bluegreen.blue_kill_attempted", kill_attempted)
+            span.set_attribute("bluegreen.blue_kill_succeeded", kill_succeeded)
+            if kill_error:
+                span.set_attribute("bluegreen.blue_kill_error", kill_error)
+            log.critical(msg)
+            raise RuntimeError(msg)
 
     def _swap_to_blue_sinks(self, span) -> None:
         """Point GREEN streams at BLUE's original checkpoints and output tables."""
@@ -1708,6 +2074,9 @@ class StreamOperator:
             span.set_attribute("bluegreen.stopping_streams", json.dumps(stopped))
             try:
                 for s in self.streams:
+                    if self.role == BLUE and s.is_active:
+                        with suppress(Exception):
+                            self._poll_checkpoint_for_new_batch(s)
                     with _tracer.start_as_current_span(
                         "stop_stream",
                         attributes={"bluegreen.stream": s.name, **self._span_attrs()},

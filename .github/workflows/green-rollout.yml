@@ -22,6 +22,11 @@ on:
         required: false
         type: number
         default: 120
+      handoff_timeout_seconds:
+        description: "Hot-restart handoff timeout in seconds"
+        required: false
+        type: number
+        default: 1800
   workflow_call:
     inputs:
       job_id:
@@ -43,6 +48,11 @@ on:
         required: false
         type: number
         default: 120
+      handoff_timeout_seconds:
+        description: "Hot-restart handoff timeout in seconds"
+        required: false
+        type: number
+        default: 1800
     outputs:
       green_run_id:
         description: "Started GREEN Databricks run ID"
@@ -82,29 +92,112 @@ jobs:
         run: |
           uv run python - <<'PY'
           import os
+          import time
           from databricks.sdk import WorkspaceClient
+
+          def resolve_spark_conf_value(settings: dict, keys: tuple[str, ...]) -> str | None:
+              cluster_conf_by_key = {}
+              for cluster in settings.get("job_clusters") or []:
+                  key = cluster.get("job_cluster_key")
+                  conf = ((cluster.get("new_cluster") or {}).get("spark_conf") or {})
+                  if key and isinstance(conf, dict):
+                      cluster_conf_by_key[key] = conf
+
+              for task in settings.get("tasks") or []:
+                  conf = ((task.get("new_cluster") or {}).get("spark_conf") or {})
+                  if isinstance(conf, dict):
+                      for conf_key in keys:
+                          value = conf.get(conf_key)
+                          if value:
+                              return str(value)
+                  job_cluster_key = task.get("job_cluster_key")
+                  if job_cluster_key and job_cluster_key in cluster_conf_by_key:
+                      task_cluster_conf = cluster_conf_by_key[job_cluster_key]
+                      for conf_key in keys:
+                          value = task_cluster_conf.get(conf_key)
+                          if value:
+                              return str(value)
+
+              top_level_conf = ((settings.get("new_cluster") or {}).get("spark_conf") or {})
+              if isinstance(top_level_conf, dict):
+                  for conf_key in keys:
+                      value = top_level_conf.get(conf_key)
+                      if value:
+                          return str(value)
+
+              for conf in cluster_conf_by_key.values():
+                  for conf_key in keys:
+                      value = conf.get(conf_key)
+                      if value:
+                          return str(value)
+              return None
 
           job_id = int("${{ inputs.job_id }}")
           deploy_mode = os.environ.get("DEPLOY_MODE", "blue-green").strip()
-          runs = list(WorkspaceClient().jobs.list_runs(job_id=job_id, active_only=True))
-          if len(runs) < 1:
-              raise SystemExit(f"Expected at least one active run (BLUE), found {len(runs)}")
-          ids = sorted(r.run_id for r in runs)
-          if deploy_mode == "hot-restart":
-              # In hot-restart, select the newest active run as BLUE candidate.
-              # This reduces false waits when stale old runs are still active.
-              if len(ids) != 1:
-                  print(
-                      "::warning::Hot-restart precheck found "
-                      f"{len(ids)} active runs (expected 1). "
-                      "Selecting newest run ID as BLUE candidate."
+          ws = WorkspaceClient()
+          try:
+              job = ws.jobs.get(job_id=job_id)
+              job_dict = job.as_dict() if hasattr(job, "as_dict") else {}
+              settings = job_dict.get("settings") if isinstance(job_dict, dict) else {}
+              deployed_mode = (
+                  resolve_spark_conf_value(settings or {}, ("deploy.mode", "bluegreen.mode"))
+                  or "unknown"
+              )
+          except Exception as exc:
+              print(f"::warning::Could not resolve deployed mode from job settings: {exc}")
+              deployed_mode = "unknown"
+
+          if deployed_mode in {"blue-green", "hot-restart"} and deployed_mode != deploy_mode:
+              raise SystemExit(
+                  f"Requested deploy_mode={deploy_mode}, but deployed job mode is {deployed_mode}. "
+                  f"Redeploy with --var deploy_mode={deploy_mode} before rollout."
+              )
+
+          runs = list(ws.jobs.list_runs(job_id=job_id, active_only=True))
+          blue_bootstrapped = False
+          if len(runs) == 0:
+              print(
+                  "No active BLUE run found. Bootstrapping baseline BLUE with jobs.run_now..."
+              )
+              resp = ws.jobs.run_now(job_id=job_id)
+              blue_id = (
+                  resp.response.run_id if getattr(resp, "response", None) else getattr(resp, "run_id", None)
+              )
+              if not blue_id:
+                  raise SystemExit(
+                      "Could not bootstrap BLUE: jobs.run_now returned no run_id."
                   )
-              blue_run_id = ids[-1]
-          else:
-              blue_run_id = ids[0]
+              deadline = time.time() + 300
+              while time.time() < deadline:
+                  runs = list(ws.jobs.list_runs(job_id=job_id, active_only=True))
+                  active_ids = sorted(r.run_id for r in runs)
+                  if blue_id in active_ids and len(active_ids) == 1:
+                      print(f"Bootstrap BLUE active: run_id={blue_id}")
+                      blue_bootstrapped = True
+                      break
+                  time.sleep(5)
+              else:
+                  raise SystemExit(
+                      "Bootstrapped BLUE did not become the sole active run within 300s. "
+                      f"Current active run IDs: {sorted(r.run_id for r in runs)}"
+                  )
+          elif len(runs) > 1:
+              ids = sorted(r.run_id for r in runs)
+              raise SystemExit(
+                  "Expected exactly one active baseline BLUE run before rollout, "
+                  f"found {len(ids)} active runs: {ids}. "
+                  "Cancel stale runs first, then rerun rollout."
+              )
+
+          ids = sorted(r.run_id for r in runs)
+          blue_run_id = ids[0]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               f.write(f"blue_run_id={blue_run_id}\n")
               f.write(f"active_run_ids={','.join(str(x) for x in ids)}\n")
+              f.write(f"deployed_mode={deployed_mode}\n")
+              f.write(f"blue_bootstrapped={str(blue_bootstrapped).lower()}\n")
+          print(f"Deployed mode from job settings: {deployed_mode}")
+          print(f"BLUE bootstrapped: {blue_bootstrapped}")
           print(f"BLUE precheck: active run IDs={ids}")
           print(f"BLUE candidate run ID: {blue_run_id}")
           PY
@@ -164,11 +257,31 @@ jobs:
           import time
           from databricks.sdk import WorkspaceClient
 
+          def run_state(ws, run_id: int) -> tuple[str, str, str]:
+              try:
+                  run = ws.jobs.get_run(run_id=run_id)
+              except Exception as exc:
+                  return ("UNKNOWN", "", f"get_run_failed: {exc}")
+              life = (
+                  run.state.life_cycle_state.value
+                  if run.state and run.state.life_cycle_state
+                  else "UNKNOWN"
+              )
+              result = (
+                  run.state.result_state.value
+                  if run.state and run.state.result_state
+                  else ""
+              )
+              message = run.state.state_message if run.state and run.state.state_message else ""
+              return (life, result, message)
+
           job_id = int("${{ inputs.job_id }}")
           green_run_id = int("${{ env.GREEN_RUN_ID }}")
           blue_run_id = int("${{ steps.precheck_blue.outputs.blue_run_id }}")
+          handoff_timeout_seconds = int("${{ inputs.handoff_timeout_seconds }}")
           ws = WorkspaceClient()
-          deadline = time.time() + 600
+          deadline = time.time() + handoff_timeout_seconds
+          poll_count = 0
           while time.time() < deadline:
               runs = list(ws.jobs.list_runs(job_id=job_id, active_only=True))
               active_ids = {r.run_id for r in runs}
@@ -178,13 +291,101 @@ jobs:
                       f"BLUE run {blue_run_id} is no longer active. Active run IDs: {sorted(active_ids)}"
                   )
                   break
+              poll_count += 1
+              green_life, green_result, green_msg = run_state(ws, green_run_id)
+              blue_life, blue_result, blue_msg = run_state(ws, blue_run_id)
+              if green_life in {"TERMINATED", "INTERNAL_ERROR", "SKIPPED"}:
+                  raise SystemExit(
+                      "GREEN terminated before handoff completed. "
+                      f"GREEN={green_life}/{green_result or 'n/a'} "
+                      f"msg={green_msg or 'n/a'}; "
+                      f"BLUE={blue_life}/{blue_result or 'n/a'} "
+                      f"msg={blue_msg or 'n/a'}; "
+                      f"active_ids={sorted(active_ids)}"
+                  )
+              if poll_count % 6 == 0:
+                  print(
+                      "Waiting for handoff... "
+                      f"GREEN={green_life}/{green_result or 'n/a'} "
+                      f"BLUE={blue_life}/{blue_result or 'n/a'} "
+                      f"active_ids={sorted(active_ids)}"
+                  )
               time.sleep(5)
           else:
+              green_life, green_result, green_msg = run_state(ws, green_run_id)
+              blue_life, blue_result, blue_msg = run_state(ws, blue_run_id)
               raise SystemExit(
-                  "Hot-restart handoff did not complete within timeout: "
-                  f"BLUE run {blue_run_id} still active."
+                  f"Hot-restart handoff did not complete within timeout ({handoff_timeout_seconds}s): "
+                  f"BLUE run {blue_run_id} still active. "
+                  f"GREEN={green_life}/{green_result or 'n/a'} msg={green_msg or 'n/a'}; "
+                  f"BLUE={blue_life}/{blue_result or 'n/a'} msg={blue_msg or 'n/a'}."
               )
           PY
+
+      - name: Collect hot-restart diagnostics on failure
+        if: failure() && inputs.deploy_mode == 'hot-restart'
+        run: |
+          uv run python - <<'PY'
+          from databricks.sdk import WorkspaceClient
+          from bluegreen._fs import FileIO
+
+          def run_state(ws, run_id: int) -> tuple[str, str, str]:
+              try:
+                  run = ws.jobs.get_run(run_id=run_id)
+              except Exception as exc:
+                  return ("UNKNOWN", "", f"get_run_failed: {exc}")
+              life = (
+                  run.state.life_cycle_state.value
+                  if run.state and run.state.life_cycle_state
+                  else "UNKNOWN"
+              )
+              result = (
+                  run.state.result_state.value
+                  if run.state and run.state.result_state
+                  else ""
+              )
+              message = run.state.state_message if run.state and run.state.state_message else ""
+              return (life, result, message)
+
+          job_id = int("${{ inputs.job_id }}")
+          signal_dir = "${{ inputs.signal_dir }}"
+          green_run_id = int("${{ env.GREEN_RUN_ID }}")
+          blue_run_id = int("${{ steps.precheck_blue.outputs.blue_run_id }}")
+          ws = WorkspaceClient()
+          fs = FileIO(ws=ws)
+
+          runs = list(ws.jobs.list_runs(job_id=job_id, active_only=True))
+          active_ids = sorted(r.run_id for r in runs)
+          print(f"[diagnostic] active_run_ids={active_ids}")
+
+          for rid, role in ((green_run_id, "GREEN"), (blue_run_id, "BLUE")):
+              life, result, message = run_state(ws, rid)
+              print(
+                  f"[diagnostic] {role} run {rid}: "
+                  f"life_cycle_state={life} result_state={result or 'n/a'} "
+                  f"state_message={message or 'n/a'}"
+              )
+
+          stop_path = f"{signal_dir}/blue_{blue_run_id}"
+          ack_path = f"{signal_dir}/green_{blue_run_id}"
+          for path in (stop_path, ack_path):
+              exists = fs.file_exists(path)
+              print(f"[diagnostic] signal_exists path={path} exists={exists}")
+              if exists:
+                  payload = fs.read_file_safe(path)
+                  if payload is None:
+                      print(f"[diagnostic] signal_read_failed path={path}")
+                  else:
+                      print(f"[diagnostic] signal_payload path={path} payload={payload[:1000]}")
+          PY
+
+      - name: Diagnose snapshot on failure
+        if: failure() && inputs.deploy_mode == 'hot-restart'
+        run: |
+          uv run bluegreen diagnose \
+            --job-id "${{ inputs.job_id }}" \
+            --signal-dir "${{ inputs.signal_dir }}" \
+            --json || true
 
       - name: Observe GREEN
         run: |
@@ -207,7 +408,9 @@ jobs:
           echo "- Job ID: ${{ inputs.job_id }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Deploy Mode: ${{ inputs.deploy_mode }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Signal Dir: ${{ inputs.signal_dir }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Handoff Timeout Seconds: ${{ inputs.handoff_timeout_seconds }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Active Runs Precheck: ${{ steps.precheck_blue.outputs.active_run_ids }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Deployed Mode (Job): ${{ steps.precheck_blue.outputs.deployed_mode || 'unknown' }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- BLUE Candidate: ${{ steps.precheck_blue.outputs.blue_run_id }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- GREEN Run: ${GREEN_RUN_ID:-unknown}" >> "$GITHUB_STEP_SUMMARY"
           echo "- GREEN Run URL: ${GREEN_RUN_URL:-unknown}" >> "$GITHUB_STEP_SUMMARY"

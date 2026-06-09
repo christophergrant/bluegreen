@@ -21,6 +21,7 @@ jobs:
     outputs:
       should_run: ${{ steps.eval.outputs.should_run }}
       observe_seconds: ${{ steps.eval.outputs.observe_seconds }}
+      handoff_timeout_seconds: ${{ steps.eval.outputs.handoff_timeout_seconds }}
       target: ${{ steps.eval.outputs.target }}
       bundle_override: ${{ steps.eval.outputs.bundle_override }}
       resource_override: ${{ steps.eval.outputs.resource_override }}
@@ -39,6 +40,7 @@ jobs:
             const tokens = body.split(/\s+/).slice(1);
 
             let observe = 120;
+            let handoffTimeoutSeconds = 1800;
             let target = "dev";
             let bundleOverride = "";
             let resourceOverride = "";
@@ -47,7 +49,7 @@ jobs:
             let shouldRun = true;
             let reason = "accepted";
 
-            const numericKeys = new Set(["observe", "observe_seconds", "job_id"]);
+            const numericKeys = new Set(["observe", "observe_seconds", "handoff_timeout", "handoff_timeout_seconds", "job_id"]);
             const stringKeys = new Set(["target", "bundle", "bundle_path", "resource", "signal_dir"]);
 
             for (const token of tokens) {
@@ -74,6 +76,8 @@ jobs:
                 }
                 if (key === "observe" || key === "observe_seconds") {
                   observe = parsed;
+                } else if (key === "handoff_timeout" || key === "handoff_timeout_seconds") {
+                  handoffTimeoutSeconds = parsed;
                 } else if (key === "job_id") {
                   jobIdOverride = String(parsed);
                 }
@@ -119,6 +123,7 @@ jobs:
 
             core.setOutput("should_run", String(shouldRun));
             core.setOutput("observe_seconds", String(observe));
+            core.setOutput("handoff_timeout_seconds", String(handoffTimeoutSeconds));
             core.setOutput("target", target);
             core.setOutput("bundle_override", bundleOverride);
             core.setOutput("resource_override", resourceOverride);
@@ -133,6 +138,7 @@ jobs:
         env:
           SHOULD_RUN: ${{ steps.eval.outputs.should_run }}
           OBSERVE_SECONDS: ${{ steps.eval.outputs.observe_seconds }}
+          HANDOFF_TIMEOUT_SECONDS: ${{ steps.eval.outputs.handoff_timeout_seconds }}
           TARGET: ${{ steps.eval.outputs.target }}
           BUNDLE_OVERRIDE: ${{ steps.eval.outputs.bundle_override }}
           RESOURCE_OVERRIDE: ${{ steps.eval.outputs.resource_override }}
@@ -159,7 +165,8 @@ jobs:
             - Job ID override: \`${process.env.JOB_ID_OVERRIDE || "none"}\`
             - Signal Dir override: \`${process.env.SIGNAL_DIR_OVERRIDE || "none"}\`
             - Observe Seconds: \`${process.env.OBSERVE_SECONDS}\`
-            - Command format: \`/rollout target=dev bundle=path/to/bundle resource=rtm_streaming observe=180\`
+            - Handoff Timeout Seconds: \`${process.env.HANDOFF_TIMEOUT_SECONDS}\`
+            - Command format: \`/rollout target=dev bundle=path/to/bundle resource=rtm_streaming observe=180 handoff_timeout=1800\`
             `;
 
             await github.rest.issues.createComment({
@@ -211,6 +218,7 @@ jobs:
       signal_dir: ${{ needs.resolve.outputs.signal_dir }}
       deploy_mode: ${{ needs.resolve.outputs.deploy_mode }}
       observe_seconds: ${{ fromJSON(needs.evaluate.outputs.observe_seconds) }}
+      handoff_timeout_seconds: ${{ fromJSON(needs.evaluate.outputs.handoff_timeout_seconds) }}
     secrets: inherit
 
   finalize:

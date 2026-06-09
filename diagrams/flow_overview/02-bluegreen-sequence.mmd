@@ -1,0 +1,18 @@
+sequenceDiagram
+  participant GH as Green Rollout
+  participant G as GREEN
+  participant B as BLUE
+  participant S as Signal Dir
+  participant P as Promote Workflow
+
+  GH->>G: Start GREEN (isolated outputs/checkpoints)
+  G-->>GH: GREEN running (overlap with BLUE)
+  Note over G: Operator validates GREEN output
+
+  P->>S: Write promote_<green_run_id>
+  G->>S: Read promote signal
+  G->>S: Write blue_<blue_run_id> (stop request)
+  B->>S: Read stop request
+  B->>S: Write green_<blue_run_id> (ack)
+  G->>G: Switch to production sinks
+  P->>S: Wait for cutover completion

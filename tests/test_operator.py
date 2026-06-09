@@ -38,6 +38,7 @@ class MockSparkConf:
 class MockSparkSession:
     def __init__(self, conf_values: dict | None = None):
         self.conf = MockSparkConf(conf_values or {})
+        self.conf.set = lambda k, v: self.conf._values.__setitem__(k, v)
 
 
 class MockStreamingQuery:
@@ -118,6 +119,7 @@ def make_manager(
     conf = spark_conf or {}
     conf.setdefault("signal_directory", tmp_path)
     conf.setdefault("bluegreen.mode", mode)
+    conf.setdefault("bluegreen.blue_ack_checkpoint_poll_seconds", 0)
     if green_checkpoint_base:
         conf.setdefault("checkpoint_base_green", green_checkpoint_base)
     spark = MockSparkSession(conf)
@@ -219,8 +221,8 @@ class TestRoleDetection:
         assert role == BLUE
         assert mgr._other_run_id == str(other_run_id)
 
-    def test_same_start_time_is_blue(self, tmp_path):
-        """Both runs started at the exact same time -> I am Blue (tie goes to me)."""
+    def test_same_start_time_lower_run_id_is_blue(self, tmp_path):
+        """Same start_time, my run_id < other -> I am BLUE (run_id tiebreaker)."""
         from bluegreen import BLUE
 
         mgr = make_manager(str(tmp_path))
@@ -245,6 +247,35 @@ class TestRoleDetection:
             role = mgr._resolve_role()
 
         assert role == BLUE
+        assert mgr._other_run_id == str(other_run_id)
+
+    def test_same_start_time_higher_run_id_is_green(self, tmp_path):
+        """Same start_time, my run_id > other -> I am GREEN (run_id tiebreaker)."""
+        from bluegreen import GREEN
+
+        mgr = make_manager(str(tmp_path))
+
+        my_run_id = 300
+        other_run_id = 200
+        runs = [
+            MockRun(my_run_id, start_time=1000),
+            MockRun(other_run_id, start_time=1000),
+        ]
+        mock_client = MockWorkspaceClient(runs)
+
+        mgr.spark.conf._values["spark.databricks.job.id"] = "42"
+        mgr.spark.conf._values["spark.databricks.job.runId"] = str(my_run_id)
+        mgr.job_id = "42"
+        mgr.run_id = str(my_run_id)
+
+        with (
+            patch.dict("sys.modules", {"databricks": MagicMock(), "databricks.sdk": MagicMock()}),
+            patch("databricks.sdk.WorkspaceClient", return_value=mock_client),
+        ):
+            role = mgr._resolve_role()
+
+        assert role == GREEN
+        assert mgr._other_run_id == str(other_run_id)
 
     def test_local_dev_fallback_is_blue(self, tmp_path):
         """When Jobs API is unavailable (local dev), default to Blue."""
@@ -639,6 +670,209 @@ class TestGreenSignalsBlue:
         assert call_order.index("signal_blue") < call_order.index("start"), (
             "Hot-restart GREEN must signal BLUE before starting streams"
         )
+
+    def test_hot_restart_role_recheck_recovers_sole_run_race(self, tmp_path):
+        """If first role lookup sees sole run, hot-restart recheck should recover."""
+        from bluegreen import BLUE, GREEN
+
+        signal_dir = str(tmp_path)
+        mgr = make_manager(signal_dir, run_id="200", mode="hot-restart")
+        mgr.job_id = "42"
+
+        resolve_calls = {"count": 0}
+
+        def resolve_role():
+            resolve_calls["count"] += 1
+            if resolve_calls["count"] == 1:
+                mgr._other_run_id = None
+                return BLUE
+            mgr._other_run_id = "100"
+            return GREEN
+
+        mgr._resolve_role = resolve_role
+
+        # Pre-create BLUE's ack so handoff wait doesn't block
+        Path(os.path.join(signal_dir, "green_100")).write_text('{"stopped": true}')
+
+        call_order = []
+        original_handoff = mgr._hot_restart_handoff
+
+        def recording_handoff():
+            call_order.append("handoff")
+            original_handoff()
+
+        mgr._hot_restart_handoff = recording_handoff
+
+        s = make_stream("orders", active=False)
+
+        def recording_start():
+            call_order.append("start")
+            return None
+
+        s.start = recording_start
+        mgr.add(s)
+        mgr.run()
+
+        assert resolve_calls["count"] >= 2
+        assert call_order.index("handoff") < call_order.index("start")
+        assert os.path.exists(os.path.join(signal_dir, "blue_100"))
+
+    def test_hot_restart_green_missing_other_run_fails_fast(self, tmp_path):
+        """GREEN must not start streams if hot-restart peer BLUE run_id is unknown."""
+        from bluegreen import GREEN
+
+        signal_dir = str(tmp_path)
+        mgr = make_manager(signal_dir, run_id="200", mode="hot-restart")
+        mgr._resolve_role = lambda: GREEN
+
+        started = {"value": False}
+        s = make_stream("orders", active=False)
+
+        def recording_start():
+            started["value"] = True
+            return None
+
+        s.start = recording_start
+        mgr.add(s)
+
+        with patch("time.sleep", return_value=None):
+            with pytest.raises(RuntimeError, match="BG-E017"):
+                mgr.run()
+
+        assert started["value"] is False
+
+
+class TestBlueAckWait:
+    """Hot-restart handoff wait behavior."""
+
+    def test_wait_for_blue_ack_times_out_raises(self, tmp_path):
+        """Timeout with no ack/termination must fail loudly."""
+        mgr = make_manager(str(tmp_path), run_id="green_200")
+        mgr._other_run_id = "100"
+        mgr.cutover_timeout_seconds = 0.01
+        mgr._file_exists = lambda _path: False
+
+        span = MagicMock()
+        with patch("time.sleep", return_value=None):
+            with pytest.raises(RuntimeError, match="Timed out after"):
+                mgr._wait_for_blue_ack(span)
+
+        span.set_attribute.assert_any_call("bluegreen.blue_wait_result", "timeout")
+
+    def test_wait_for_blue_ack_accepts_blue_termination(self, tmp_path):
+        """If BLUE is already terminated, handoff wait should succeed without ack."""
+        mgr = make_manager(str(tmp_path), run_id="green_200")
+        mgr._other_run_id = "100"
+        mgr._file_exists = lambda _path: False
+
+        mock_run = MagicMock()
+        mock_run.state.life_cycle_state.value = "TERMINATED"
+        mock_ws = MagicMock()
+        mock_ws.jobs.get_run.return_value = mock_run
+
+        span = MagicMock()
+        with (
+            patch.dict("sys.modules", {"databricks": MagicMock(), "databricks.sdk": MagicMock()}),
+            patch("databricks.sdk.WorkspaceClient", return_value=mock_ws),
+        ):
+            mgr._wait_for_blue_ack(span)
+
+        span.set_attribute.assert_any_call("bluegreen.blue_wait_result", "terminated")
+
+    def test_handoff_timeout_resolves_from_spark_conf(self, tmp_path):
+        spark_conf = {
+            "signal_directory": str(tmp_path),
+            "bluegreen.mode": "hot-restart",
+            "bluegreen.handoff_timeout_seconds": "42",
+        }
+        mgr = make_manager(str(tmp_path), spark_conf=spark_conf)
+        assert mgr.handoff_timeout_seconds == 42
+
+    def test_kill_blue_on_timeout_resolves_from_spark_conf(self, tmp_path):
+        spark_conf = {
+            "signal_directory": str(tmp_path),
+            "bluegreen.mode": "hot-restart",
+            "bluegreen.kill_blue_on_timeout": "true",
+        }
+        mgr = make_manager(str(tmp_path), spark_conf=spark_conf)
+        assert mgr.kill_blue_on_timeout is True
+
+    def test_wait_for_blue_ack_timeout_kills_blue_when_enabled(self, tmp_path):
+        mgr = make_manager(str(tmp_path), run_id="green_200")
+        mgr._other_run_id = "100"
+        mgr.handoff_timeout_seconds = 0.01
+        mgr.kill_blue_on_timeout = True
+        mgr._file_exists = lambda _path: False
+
+        mock_run = MagicMock()
+        mock_run.state.life_cycle_state.value = "RUNNING"
+        mock_ws = MagicMock()
+        mock_ws.jobs.get_run.return_value = mock_run
+
+        span = MagicMock()
+        with (
+            patch("time.sleep", return_value=None),
+            patch.dict("sys.modules", {"databricks": MagicMock(), "databricks.sdk": MagicMock()}),
+            patch("databricks.sdk.WorkspaceClient", return_value=mock_ws),
+        ):
+            with pytest.raises(RuntimeError, match="Timed out after"):
+                mgr._wait_for_blue_ack(span)
+
+        mock_ws.jobs.cancel_run.assert_called_once_with(run_id=100)
+
+
+class TestBlueShutdownCheckpointPolling:
+    """BLUE stop-signal checkpoint polling behavior."""
+
+    def test_graceful_shutdown_polls_checkpoint_before_stop(self, tmp_path):
+        from bluegreen import BLUE
+
+        signal_dir = str(tmp_path)
+        mgr = make_manager(signal_dir, run_id="blue_100", mode="hot-restart")
+        mgr.role = BLUE
+
+        s = make_stream("orders", active=True)
+        s.checkpoint_location = str(tmp_path / "cp" / "orders")
+        mgr.streams = [s]
+
+        poll_calls = []
+
+        def record_poll(stream):
+            poll_calls.append(stream.name)
+
+        mgr._poll_checkpoint_for_new_batch = record_poll
+        mgr._graceful_shutdown('{"new_run_id": "green_200"}')
+        assert poll_calls == ["orders"]
+
+    def test_checkpoint_poll_detects_new_numeric_file(self, tmp_path):
+        from bluegreen import BLUE
+
+        signal_dir = str(tmp_path)
+        mgr = make_manager(signal_dir, run_id="blue_100", mode="hot-restart")
+        mgr.role = BLUE
+        mgr.blue_ack_checkpoint_poll_seconds = 1
+
+        cp = tmp_path / "cp" / "orders"
+        (cp / "offsets").mkdir(parents=True)
+        (cp / "commits").mkdir(parents=True)
+        (cp / "offsets" / "0").write_text("{}")
+        (cp / "commits" / "0").write_text("{}")
+
+        s = make_stream("orders", active=True)
+        s.checkpoint_location = str(cp)
+
+        call_count = {"n": 0}
+        original_markers = mgr._checkpoint_markers
+
+        def markers_with_progress(path):
+            call_count["n"] += 1
+            if call_count["n"] == 2:
+                (cp / "offsets" / "1").write_text("{}")
+            return original_markers(path)
+
+        mgr._checkpoint_markers = markers_with_progress
+        with patch("time.sleep", return_value=None):
+            mgr._poll_checkpoint_for_new_batch(s)
 
 
 class TestCheckpointIsolation:
@@ -1455,3 +1689,269 @@ class TestCopyOffsetsOnly:
         assert dest.exists()
         assert not (dest / "offsets").exists()
         assert not (dest / "state").exists()
+
+
+# ---------------------------------------------------------------------------
+# sink_fn / green_sink_fn tests
+# ---------------------------------------------------------------------------
+
+
+def _make_mock_df():
+    """Create a MagicMock DataFrame whose writeStream chain returns MagicMocks."""
+    df = MagicMock()
+    df.sparkSession = MockSparkSession()
+    return df
+
+
+class TestSinkFn:
+    """Tests for the sink_fn custom sink escape hatch."""
+
+    def test_sink_fn_called_on_start(self):
+        """sink_fn receives the DataStreamWriter and its return is used as _query."""
+        from bluegreen import StructuredStream
+
+        mock_query = MockStreamingQuery(name="custom")
+        sink = MagicMock(return_value=mock_query)
+        df = _make_mock_df()
+
+        s = StructuredStream(
+            name="custom_sink",
+            stream=df,
+            checkpoint_location="/tmp/cp",
+            sink_fn=sink,
+        )
+        result = s.start()
+
+        sink.assert_called_once()
+        assert result is mock_query
+        assert s._query is mock_query
+
+    def test_sink_fn_receives_writer_with_checkpoint_and_trigger(self):
+        """The writer passed to sink_fn should have queryName, checkpoint, trigger set."""
+        from bluegreen import StructuredStream
+
+        captured = {}
+
+        def capture_sink(writer):
+            captured["writer"] = writer
+            return MockStreamingQuery()
+
+        df = _make_mock_df()
+        s = StructuredStream(
+            name="kafka_pipe",
+            stream=df,
+            checkpoint_location="/tmp/cp",
+            sink_fn=capture_sink,
+        )
+        s.start()
+
+        # The writer should be the result of chaining queryName -> option -> trigger
+        # on the mock's writeStream.  Verify the chain was called.
+        ws = df.writeStream
+        ws.queryName.assert_called_once_with("kafka_pipe")
+
+    def test_sink_fn_does_not_apply_format_or_output_mode(self):
+        """When sink_fn is set, format/outputMode/write_options are NOT pre-applied."""
+        from bluegreen import StructuredStream
+
+        df = _make_mock_df()
+        s = StructuredStream(
+            name="test",
+            stream=df,
+            checkpoint_location="/tmp/cp",
+            write_format="delta",
+            output_mode="complete",
+            write_options={"maxFilesPerTrigger": "100"},
+            sink_fn=lambda w: MockStreamingQuery(),
+        )
+        s.start()
+
+        # The chain should be: writeStream.queryName().option().trigger()
+        # Then sink_fn is called.  outputMode / format / options should NOT
+        # appear in the chain before sink_fn.
+        chain = df.writeStream.queryName.return_value
+        writer = chain.option.return_value.trigger.return_value
+        # outputMode should never have been called on the chain
+        writer.outputMode.assert_not_called()
+        writer.format.assert_not_called()
+
+    def test_output_not_required_when_sink_fn_set(self):
+        """output can be omitted when sink_fn is provided."""
+        from bluegreen import StructuredStream
+
+        df = _make_mock_df()
+        s = StructuredStream(
+            name="test",
+            stream=df,
+            checkpoint_location="/tmp/cp",
+            sink_fn=lambda w: MockStreamingQuery(),
+        )
+        assert s.output == ""
+
+    def test_validation_requires_output_or_sink_fn(self):
+        """StructuredStream raises if neither output nor sink_fn is given."""
+        from bluegreen import StructuredStream
+
+        with pytest.raises(ValueError, match="'output'.*'sink_fn'"):
+            StructuredStream(
+                name="bad",
+                stream=MagicMock(),
+                checkpoint_location="/tmp/cp",
+            )
+
+    def test_output_is_table_false_when_output_empty(self):
+        """_output_is_table returns False when output is empty string."""
+        from bluegreen import StructuredStream
+
+        df = _make_mock_df()
+        s = StructuredStream(
+            name="test",
+            stream=df,
+            checkpoint_location="/tmp/cp",
+            sink_fn=lambda w: MockStreamingQuery(),
+        )
+        assert s._output_is_table is False
+
+    def test_existing_table_output_still_works(self):
+        """Backwards compat: output with a UC table name still detects as table."""
+        from bluegreen import StructuredStream
+
+        df = _make_mock_df()
+        s = StructuredStream(
+            name="test",
+            stream=df,
+            checkpoint_location="/tmp/cp",
+            output="catalog.schema.table",
+        )
+        assert s._output_is_table is True
+
+    def test_existing_path_output_still_works(self):
+        """Backwards compat: output with a path still detects as non-table."""
+        from bluegreen import StructuredStream
+
+        df = _make_mock_df()
+        s = StructuredStream(
+            name="test",
+            stream=df,
+            checkpoint_location="/tmp/cp",
+            output="/mnt/data/output",
+        )
+        assert s._output_is_table is False
+
+
+class TestGreenSinkFn:
+    """Tests for green_sink_fn swapping in blue-green mode."""
+
+    def test_green_sink_fn_swapped_in_isolate_green(self, tmp_path):
+        """In blue-green mode, _isolate_green swaps sink_fn -> green_sink_fn."""
+        from bluegreen import StructuredStream
+
+        blue_sink = MagicMock(return_value=MockStreamingQuery())
+        green_sink = MagicMock(return_value=MockStreamingQuery())
+        df = _make_mock_df()
+
+        s = StructuredStream(
+            name="kafka_pipe",
+            stream=df,
+            checkpoint_location=str(tmp_path / "cp"),
+            sink_fn=blue_sink,
+            green_sink_fn=green_sink,
+        )
+
+        mgr = make_manager(
+            str(tmp_path / "signals"),
+            mode="blue-green",
+            green_checkpoint_base=str(tmp_path / "green_cp"),
+        )
+        mgr.streams = [s]
+        from bluegreen import GREEN
+
+        mgr.role = GREEN
+        mgr._other_run_id = "blue_run_42"
+
+        mgr._isolate_green()
+
+        # After isolation, sink_fn should have been swapped to green_sink_fn
+        assert s.sink_fn is green_sink
+
+    def test_green_sink_fn_not_swapped_in_hot_restart(self, tmp_path):
+        """In hot-restart mode, green_sink_fn is not swapped."""
+        from bluegreen import GREEN, StructuredStream
+
+        blue_sink = MagicMock(return_value=MockStreamingQuery())
+        green_sink = MagicMock(return_value=MockStreamingQuery())
+        df = _make_mock_df()
+
+        s = StructuredStream(
+            name="kafka_pipe",
+            stream=df,
+            checkpoint_location=str(tmp_path / "cp"),
+            sink_fn=blue_sink,
+            green_sink_fn=green_sink,
+        )
+
+        mgr = make_manager(
+            str(tmp_path / "signals"),
+            mode="hot-restart",
+            green_checkpoint_base=str(tmp_path / "green_cp"),
+        )
+        mgr.streams = [s]
+        mgr.role = GREEN
+        mgr._other_run_id = "blue_run_42"
+
+        mgr._isolate_green()
+
+        # hot-restart does not swap sink_fn
+        assert s.sink_fn is blue_sink
+
+    def test_shallow_clone_skipped_when_sink_fn_set(self, tmp_path):
+        """In blue-green mode, shallow clone is skipped for sink_fn streams."""
+        from bluegreen import GREEN, StructuredStream
+
+        df = _make_mock_df()
+        s = StructuredStream(
+            name="custom",
+            stream=df,
+            checkpoint_location=str(tmp_path / "cp"),
+            output="catalog.schema.table",
+            sink_fn=lambda w: MockStreamingQuery(),
+            green_sink_fn=lambda w: MockStreamingQuery(),
+        )
+
+        mgr = make_manager(
+            str(tmp_path / "signals"),
+            mode="blue-green",
+            green_checkpoint_base=str(tmp_path / "green_cp"),
+        )
+        mgr.streams = [s]
+        mgr.role = GREEN
+        mgr._other_run_id = "blue_run_42"
+
+        # Patch _create_shallow_clone — it should NOT be called
+        with patch.object(mgr, "_create_shallow_clone") as mock_clone:
+            mgr._isolate_green()
+            mock_clone.assert_not_called()
+
+    def test_apply_green_defaults_skips_empty_output(self, tmp_path):
+        """_apply_green_defaults does not derive green_output when output is empty."""
+        from bluegreen import StructuredStream
+
+        df = _make_mock_df()
+        s = StructuredStream(
+            name="custom",
+            stream=df,
+            checkpoint_location=str(tmp_path / "cp"),
+            sink_fn=lambda w: MockStreamingQuery(),
+        )
+
+        mgr = make_manager(
+            str(tmp_path / "signals"),
+            mode="blue-green",
+            green_checkpoint_base=str(tmp_path / "green_cp"),
+        )
+        mgr.streams = [s]
+
+        mgr._apply_green_defaults()
+
+        # green_output should remain empty — no auto-derivation from empty output
+        assert s.green_output == ""

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from argparse import Namespace
 from pathlib import Path
 from types import SimpleNamespace
@@ -281,6 +282,54 @@ class TestCmdWait:
         captured = capsys.readouterr()
         assert "Cutover complete" in captured.out
 
+    def test_wait_hot_restart_auto_succeeds_without_promote_ack(self, tmp_path, capsys):
+        """Auto mode should complete via stop/ack files in hot-restart mode."""
+        signal_dir = str(tmp_path)
+        (tmp_path / "blue_100").write_text(
+            json.dumps({"new_run_id": "200", "timestamp": time.time()})
+        )
+        (tmp_path / "green_100").write_text(
+            json.dumps(
+                {
+                    "signal_payload": {"new_run_id": "200", "timestamp": time.time()},
+                    "stopped_streams": ["orders"],
+                    "timestamp": time.time(),
+                }
+            )
+        )
+
+        args = Namespace(
+            signal_dir=signal_dir,
+            run_id="200",
+            mode="auto",
+            job_id=None,
+            timeout=10,
+            poll_interval=0.05,
+        )
+        with patch("bluegreen.cli._get_ws_client", return_value=None):
+            rc = cmd_wait(args)
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "Mode detected: hot-restart" in out
+        assert "Cutover complete" in out
+
+    def test_wait_hot_restart_mode_timeout(self, tmp_path, capsys):
+        """Explicit hot-restart mode should time out when no handoff signals appear."""
+        args = Namespace(
+            signal_dir=str(tmp_path),
+            run_id="200",
+            mode="hot-restart",
+            job_id=None,
+            timeout=0.2,
+            poll_interval=0.05,
+        )
+        with patch("bluegreen.cli._get_ws_client", return_value=None):
+            rc = cmd_wait(args)
+        assert rc == 1
+        err = capsys.readouterr().err
+        assert "wait_handoff_signal_timeout" in err
+        assert "Timed out" in err
+
     def test_wait_timeout(self, tmp_path, capsys):
         """No ack file → times out."""
         args = Namespace(
@@ -335,6 +384,110 @@ class TestCmdWait:
             rc = cmd_wait(args)
         assert rc == 1
         assert "Timed out" in capsys.readouterr().err
+
+    def test_wait_succeeds_when_blue_terminated_without_ack(self, tmp_path, capsys):
+        """With --job-id, BLUE termination is accepted even if ack file is not visible."""
+        ack = {"blue_run_id": "100", "table_mappings": {}}
+        (tmp_path / "promote_ack_200").write_text(json.dumps(ack))
+
+        args = Namespace(
+            signal_dir=str(tmp_path),
+            run_id="200",
+            job_id="42",
+            timeout=10,
+            poll_interval=0.05,
+        )
+        mock_ws = MagicMock()
+        mock_ws.jobs.list_runs.return_value = [MagicMock(run_id=200)]  # BLUE 100 not active
+        mock_ws.jobs.get_run.return_value = SimpleNamespace(
+            state=SimpleNamespace(
+                life_cycle_state="TERMINATED",
+                result_state="SUCCESS",
+                state_message=None,
+            )
+        )
+        with patch("bluegreen.cli._get_ws_client", return_value=mock_ws):
+            rc = cmd_wait(args)
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "BLUE run 100 terminated successfully" in out
+
+    def test_wait_fails_when_blue_terminated_with_failure_without_ack(self, tmp_path, capsys):
+        """With --job-id, BLUE failure state should fail wait even if run is no longer active."""
+        ack = {"blue_run_id": "100", "table_mappings": {}}
+        (tmp_path / "promote_ack_200").write_text(json.dumps(ack))
+
+        args = Namespace(
+            signal_dir=str(tmp_path),
+            run_id="200",
+            job_id="42",
+            timeout=10,
+            poll_interval=0.05,
+        )
+        mock_ws = MagicMock()
+        mock_ws.jobs.list_runs.return_value = [MagicMock(run_id=200)]  # BLUE 100 not active
+        mock_ws.jobs.get_run.return_value = SimpleNamespace(
+            state=SimpleNamespace(
+                life_cycle_state="TERMINATED",
+                result_state="FAILED",
+                state_message="boom",
+            )
+        )
+        with patch("bluegreen.cli._get_ws_client", return_value=mock_ws):
+            rc = cmd_wait(args)
+        assert rc == 1
+        err = capsys.readouterr().err
+        assert "BG-C010" in err
+        assert "result_state=FAILED" in err
+
+    def test_wait_with_job_id_times_out_if_blue_still_active(self, tmp_path, capsys):
+        """With --job-id, timeout still fails when BLUE remains active."""
+        ack = {"blue_run_id": "100", "table_mappings": {}}
+        (tmp_path / "promote_ack_200").write_text(json.dumps(ack))
+
+        args = Namespace(
+            signal_dir=str(tmp_path),
+            run_id="200",
+            job_id="42",
+            timeout=0.3,
+            poll_interval=0.05,
+        )
+        mock_ws = MagicMock()
+        mock_ws.jobs.list_runs.return_value = [MagicMock(run_id=100), MagicMock(run_id=200)]
+        with patch("bluegreen.cli._get_ws_client", return_value=mock_ws):
+            rc = cmd_wait(args)
+        assert rc == 1
+        err = capsys.readouterr().err
+        assert "BLUE ack or BLUE termination" in err
+
+    def test_wait_fails_if_blue_errors_after_ack_during_termination_check(self, tmp_path, capsys):
+        """If ack is visible but BLUE run ended failed, wait still fails."""
+        ack = {"blue_run_id": "100", "table_mappings": {}}
+        (tmp_path / "promote_ack_200").write_text(json.dumps(ack))
+        (tmp_path / "green_100").write_text(json.dumps({"stopped_streams": ["orders"]}))
+
+        args = Namespace(
+            signal_dir=str(tmp_path),
+            run_id="200",
+            job_id="42",
+            timeout=10,
+            poll_interval=0.05,
+        )
+        mock_ws = MagicMock()
+        mock_ws.jobs.list_runs.return_value = [MagicMock(run_id=200)]  # BLUE 100 not active
+        mock_ws.jobs.get_run.return_value = SimpleNamespace(
+            state=SimpleNamespace(
+                life_cycle_state="TERMINATED",
+                result_state="INTERNAL_ERROR",
+                state_message="driver lost",
+            )
+        )
+        with patch("bluegreen.cli._get_ws_client", return_value=mock_ws):
+            rc = cmd_wait(args)
+        assert rc == 1
+        err = capsys.readouterr().err
+        assert "BG-C010" in err
+        assert "result_state=INTERNAL_ERROR" in err
 
 
 # ===========================================================================
@@ -497,6 +650,8 @@ class TestArgParsing:
                     "/tmp/signals",
                     "--run-id",
                     "200",
+                    "--mode",
+                    "hot-restart",
                     "--timeout",
                     "60",
                     "--poll-interval",
@@ -509,6 +664,7 @@ class TestArgParsing:
                 main()
             assert exc_info.value.code == 0
             args = mock_handler.call_args[0][0]
+            assert args.mode == "hot-restart"
             assert args.timeout == 60
             assert args.poll_interval == 5
 
@@ -663,6 +819,7 @@ class TestArgParsing:
             with pytest.raises(SystemExit):
                 main()
             args = mock_handler.call_args[0][0]
+            assert args.mode == "auto"
             assert args.timeout == 300
             assert args.poll_interval == 15
 

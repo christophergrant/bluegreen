@@ -72,7 +72,8 @@ runtime-only dependencies.
 make test
 ```
 
-All tests mock PySpark, so **no Spark cluster is required**.
+Unit tests mock PySpark, so **no Spark cluster is required**. Integration tests
+use real PySpark; run with `make test-integration`.
 
 ### Add a Dependency
 
@@ -164,6 +165,7 @@ git commit --no-verify -m "wip: skip checks"
 | `lint`      | Run ruff linter                                |
 | `format`    | Auto-format with ruff                          |
 | `typecheck` | Run ty type checker                            |
-| `test`      | Run pytest                                     |
+| `test`      | Run unit tests (excludes integration)          |
+| `test-integration` | Run integration tests (requires PySpark) |
 | `install`   | Install dev deps + git hook                    |
 | `help`      | Show all available targets                     |

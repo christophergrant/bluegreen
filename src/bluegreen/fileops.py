@@ -92,7 +92,6 @@ executors — this works on all compute types.
 from __future__ import annotations
 
 import logging
-import os
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -191,8 +190,8 @@ class CopyResult:
 
     @property
     def total_bytes(self) -> int:
-        """Total bytes processed (copied or deleted)."""
-        return self.bytes_copied or self.bytes_deleted
+        """Total bytes processed (copied + deleted)."""
+        return self.bytes_copied + self.bytes_deleted
 
     @property
     def throughput_bytes_per_sec(self) -> float:
@@ -621,6 +620,7 @@ def _make_delete_udf(*, use_fuse: bool = True):
     import pyarrow as pa
 
     def _delete_batch(iterator):
+        import os as _os
         import time as _time
 
         def _resolve(path):
@@ -642,7 +642,7 @@ def _make_delete_udf(*, use_fuse: bool = True):
                 p = paths[i].as_py()
                 t0 = _time.perf_counter_ns()
                 try:
-                    os.remove(_resolve(p))
+                    _os.remove(_resolve(p))
                     path_l.append(p)
                     ok_l.append(True)
                     err_l.append(None)

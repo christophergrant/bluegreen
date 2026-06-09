@@ -23,6 +23,15 @@ variables:
   deploy_mode:
     description: "Deployment mode: blue-green (validated promotion) or hot-restart (immediate takeover)"
     default: blue-green
+  handoff_timeout_seconds:
+    description: "Hot-restart BLUE handoff timeout in seconds"
+    default: "1800"
+  blue_ack_checkpoint_poll_seconds:
+    description: "BLUE stop-signal checkpoint poll window in seconds (0 disables)"
+    default: "30"
+  kill_blue_on_timeout:
+    description: "If true, GREEN cancels BLUE run via Jobs API when handoff times out"
+    default: "false"
   otlp_endpoint:
     description: OTLP gRPC endpoint for telemetry
     default: ""

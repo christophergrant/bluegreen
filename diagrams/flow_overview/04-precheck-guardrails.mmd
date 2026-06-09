@@ -1,0 +1,12 @@
+flowchart TD
+  START[Start Green Rollout] --> RUNS{How many active runs?}
+
+  RUNS -->|0| BOOT[Auto-bootstrap BLUE via run_now]
+  RUNS -->|1| BASELINE[Use as BLUE baseline]
+  RUNS -->|>1| FAIL[Fail fast: cancel stale runs]
+
+  BOOT --> BASELINE
+  BASELINE --> MODE{deploy_mode}
+
+  MODE -->|blue-green| BG[Start GREEN in isolated path]
+  MODE -->|hot-restart| HR[Start GREEN and wait BLUE inactive]

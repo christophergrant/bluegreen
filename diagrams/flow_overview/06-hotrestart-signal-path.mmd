@@ -1,0 +1,5 @@
+flowchart LR
+  A[GREEN starts] --> B[GREEN writes blue_<blue_id>]
+  B --> C[BLUE stops]
+  C --> D[BLUE writes green_<blue_id>]
+  D --> E[GREEN proceeds as sole writer]

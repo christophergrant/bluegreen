@@ -1,0 +1,31 @@
+flowchart LR
+  subgraph GH[GitHub Actions]
+    DEPLOY[Deploy]
+    ROLLOUT[Green Rollout]
+    PROMOTE[Promote]
+  end
+
+  subgraph DBX[Databricks Job]
+    BLUE[BLUE Run]
+    GREEN[GREEN Run]
+  end
+
+  subgraph VOL[Shared Volume]
+    SIG[(Signal Files)]
+  end
+
+  subgraph SINKS[Data Sinks]
+    PROD[(Production Tables/Checkpoint)]
+    GREENISO[(Green-Isolated Tables/Checkpoint)]
+  end
+
+  DEPLOY --> DBX
+  ROLLOUT --> GREEN
+  PROMOTE --> SIG
+
+  GREEN --> SIG
+  BLUE --> SIG
+
+  BLUE --> PROD
+  GREEN -->|hot-restart| PROD
+  GREEN -->|blue-green pre-promote| GREENISO

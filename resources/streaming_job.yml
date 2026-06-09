@@ -15,6 +15,9 @@ resources:
             spark_conf:
               bluegreen.mode: ${var.deploy_mode}
               deploy.mode: ${var.deploy_mode}
+              bluegreen.handoff_timeout_seconds: ${var.handoff_timeout_seconds}
+              bluegreen.blue_ack_checkpoint_poll_seconds: ${var.blue_ack_checkpoint_poll_seconds}
+              bluegreen.kill_blue_on_timeout: ${var.kill_blue_on_timeout}
               signal_directory: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/signals/rtm"
               checkpoint_base: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints/rtm"
               checkpoint_base_green: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints_green"
@@ -48,6 +51,9 @@ resources:
             spark_conf:
               bluegreen.mode: ${var.deploy_mode}
               deploy.mode: ${var.deploy_mode}
+              bluegreen.handoff_timeout_seconds: ${var.handoff_timeout_seconds}
+              bluegreen.blue_ack_checkpoint_poll_seconds: ${var.blue_ack_checkpoint_poll_seconds}
+              bluegreen.kill_blue_on_timeout: ${var.kill_blue_on_timeout}
               signal_directory: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/signals/houses"
               checkpoint_base: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints/houses"
               checkpoint_base_green: "/Volumes/${var.catalog}/${var.schema}/${var.volume}/checkpoints_green_houses"
